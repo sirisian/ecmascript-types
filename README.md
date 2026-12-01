@@ -895,7 +895,7 @@ function nudge(shape: Shape) { shape.origin.x = 1; }      // TypeError: origin i
 // class Sprite extends Shape { origin: Point; }          // TypeError: Shape declares origin an accessor
 ```
 
-A method is not judged where one of its overloads answers a location, since that one may be the one a call selects, nor where a subclass in view declares its name a field whose type is not a function, since that field may hold one that answers a location; nor is a class whose instances are extensible, a ```dynamic``` class or one with no typed field, since an instance may be given an own property of the name. When a visible dynamic subclass could be the receiver, the checker leaves the store to run time. A known default construction of the base can still establish a discarded store. A subclass introduced by a later script may make a write observable after the earlier script has already been checked.
+A store through a method result can reach live storage when an overload returns a location, or when a visible subclass supplies the callable through a field or getter. A field typed `() => Point` can hold `Reflect.get.bind(null, holder, "point")`. Calling it returns the point stored in `holder`, so writing its `x` changes that point. An extensible instance can likewise acquire an own property over a method or getter. Even a sealed instance can acquire one during construction, if a constructor or field initializer installs it before the seal takes effect. The checker leaves the write to execution in these cases. A known default construction of the base can still establish a discarded store. A field initialized with `new Point()` can preserve that proof when the constructor is fixed, its construction runs no user code and the field admits the point directly. A subclass introduced by a later script may make a write observable after the earlier script has already been checked.
 
 | What a store to a result does | Ergonomics | Prior art | Performance | Correctness | Decision |
 | --- | --- | --- | --- | --- | --- |
@@ -4080,6 +4080,8 @@ class Named { label: string = ''; }
 #### Methods and Inheritance
 
 Methods overload by signature like functions. A derived class adds its signatures to the set inherited from the base rather than hiding them, so overload resolution on a derived instance considers both, and ```super``` restricts resolution to the base's set.
+
+A method added by an earlier `partial class` also contributes its overloads. If the partial adds `n(s: string)` to `Base` and `Derived` adds `n(i: uint8)` on the same side of the class, a derived call with a string selects the partial's method and a call with a uint8 selects the derived method. This applies to instance methods and static methods when the partial matches the base application and has run before the derived class is defined.
 
 An override preserves the inherited argument-binding contract as well as its return and narrowing contracts. It must accept every admitted argument sequence, including omission and rest calls. The selected derived method uses its own defaults. Replacing `m(x: uint8 = 1)` with `m(x: uint8)` therefore fails: the latter cannot accept the omitted argument admitted through the base view. Parameter types still identify the override; optionality, defaults, rests and reference modes determine whether it is compatible. Recheck dependent contracts when specialization closes them.
 
