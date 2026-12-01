@@ -221,7 +221,19 @@ let levels: [].<Level> = [Level.High, Level.Low];
 levels.sort();                     // [Low, High], not ["high", "low"]
 ```
 
-Anything else — ```any```, an object type with no declared comparison — keeps the text comparison, as does an array with no element type and any call that passes a comparator.
+Without a comparator, an array uses text comparison when its element type has no declared order. This includes arrays of `any`, arrays of objects with no declared comparison, and arrays with no element type.
+
+A comparator receives the elements at their declared width. For `uint8`, subtracting 3 from 1 gives 254. For `int8`, subtracting -128 from 127 gives -1. Either difference can give the wrong sign for a sort. For descending order, compare the elements directly and return a small signed result. This also keeps adjacent `uint64` values distinct where converting both to `Number` would lose a bit.
+
+```js
+const bytes: [].<uint8> = [3, 1, 2];
+bytes.toSorted().join(",");                                 // "1,2,3"
+bytes.toSorted((a, b) => a > b ? -1 : a < b ? 1 : 0).join(","); // "3,2,1"
+
+const wide: [].<uint64> = [9007199254740992n, 9007199254740993n];
+wide.toSorted((a, b) => a > b ? -1 : a < b ? 1 : 0).join(",");
+// "9007199254740993,9007199254740992"
+```
 
 **Declaring ```operator <``` is enough.** A relational operator a class doesn't declare is derived from the one it does, so a type becomes fully comparable — and sortable — from a single declaration:
 
@@ -838,6 +850,8 @@ function stepFirst(ps: [].<Particle>) { const p = ps[0]; p.step(); }   // TypeEr
 The rule covers a value type class, a fixed-length array and a tuple alike. A binding holds a copy when it is a parameter whose type is written or follows from the function type it is passed as, a binding initialized from anything but a ```new``` or a literal, a name an object pattern binds, or the variable of a ```for...of```, and none of them is declared ```ref```. A store to a field or element of one, by an assignment, a compound assignment or an update, is a TypeError when nothing can read the binding afterwards.
 
 It is written to have no false instance. A binding is judged only when every use of it is such a store or a read of a primitive field or element; one that is passed, returned, called a method on, captured by a function, or taken by ```ref``` or by a window is left alone, since something may read it or hold a second name for it. A method call is the one exception: a call, as a statement, of a method whose body does nothing but store to ```this``` is a store to the copy. Its body may read its parameters, its own locals and fields of ```this```, store to fields of ```this```, and call methods of the class that do the same; anything else, such as an output, a ```throw```, a loop or a store elsewhere, makes the call the program's own, and so does an overload or an override that may run in its place. An exception an operator in the body may raise, as an integer division by zero does, is not counted, as it is not when the store is written out. A binding at the top level of a script or module is not judged, because other code can read it. It applies in checked code only, and to bindings whose type is written or follows from typed storage, so an untyped helper that is handed a copy is not caught. Two bindings are copies and are not caught because the checker has no type for them: a name an array pattern binds, and the parameter of a callback handed to a built-in such as ```forEach``` where the built-in is not established. An annotation on the callback's parameter gets the error.
+
+The arguments also count. Given a method `set(v: uint8) { this.x = v; }`, `p.set(4)` can be diagnosed when nothing reads the copy afterwards. In `p.set(next())`, the caller still observes anything `next()` does, including throwing an exception. The same applies to a getter read or an iterator consumed by a spread argument.
 
 | How a lost store is prevented | Ergonomics | Prior art | Performance | Correctness | Decision |
 | --- | --- | --- | --- | --- | --- |
