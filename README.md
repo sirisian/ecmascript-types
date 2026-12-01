@@ -883,7 +883,7 @@ if (g !== undefined) g.x = 9;     // TypeError: g is a copy and nothing reads it
 if (g !== undefined) { g.x = 9; cache.set(key, g); }   // fine: stored back
 ```
 
-A store to a result is refused where the function that runs is certain to be one the program wrote, returning by value: a function declaration or a ```const``` bound to a function, a static method of a class named at the call, and a method or getter of a class on a receiver certain to be of that class, where the class is a value type class or one held by reference whose instances are sealed. A member keeps its kind along a class chain (see [accessors](#accessors)), so no subclass replaces the getter with a field the store would reach, and an override returns a copy as what it overrides does. Everything else is left alone, because the store may land:
+A store to a result is refused where the function that runs is certain to be one the program wrote, returning by value: a function declaration or a ```const``` bound to a function, a static method of a class named at the call, and a method or getter of a class on a receiver certain to be of that class, where the class is a value type class or one held by reference whose instances are sealed. A checked subclass cannot declare a field over an inherited getter (see [accessors](#accessors)). A visible `dynamic` subclass can still install an own property over a getter or method. A store through a base-typed receiver can then reach live storage. Everything else is left alone, because the store may land:
 
 ```js
 function first(a: [].<Particle>): ref Particle { return ref a[0]; }
@@ -895,7 +895,7 @@ function nudge(shape: Shape) { shape.origin.x = 1; }      // TypeError: origin i
 // class Sprite extends Shape { origin: Point; }          // TypeError: Shape declares origin an accessor
 ```
 
-A method is not judged where one of its overloads answers a location, since that one may be the one a call selects, nor where a subclass in view declares its name a field whose type is not a function, since that field may hold one that answers a location; nor is a class whose instances are extensible, a ```dynamic``` class or one with no typed field, since an instance may be given an own property of the name. A subclass the checker does not see, reached through ```any```, a call or another script, can still make a store land, and is not judged.
+A method is not judged where one of its overloads answers a location, since that one may be the one a call selects, nor where a subclass in view declares its name a field whose type is not a function, since that field may hold one that answers a location; nor is a class whose instances are extensible, a ```dynamic``` class or one with no typed field, since an instance may be given an own property of the name. When a visible dynamic subclass could be the receiver, the checker leaves the store to run time. A known default construction of the base can still establish a discarded store. A subclass introduced by a later script may make a write observable after the earlier script has already been checked.
 
 | What a store to a result does | Ergonomics | Prior art | Performance | Correctness | Decision |
 | --- | --- | --- | --- | --- | --- |
@@ -3754,6 +3754,8 @@ const b: [10].<A|null>; // [null, ...]
 A typed instance field can mask an inherited concrete method when its callable type accepts the method's arguments and supplies its promised result. The field can satisfy that contract without carrying the method's receiver marker. The checker reports a known incompatibility at declaration and checks a dependent contract when specialization resolves it. For example, if the base method takes ```any```, the checker can accept a function field taking ```string```. Passing an object through the base can then throw at the field's argument boundary. An inherited own field still takes precedence over a derived prototype method.
 
 For public instance members on a known class chain, declaring a field over a getter or setter, or an accessor over a field, is a type error when either declaration is checked. This applies even when the declared value types agree. The separate restriction on redeclaring an inherited typed field also applies.
+
+A derived instance method cannot mask a concrete getter whose established read type contains only primitives. For example, if the base declares `get x(): uint8`, reading `x` through the base would produce the derived function itself. Giving the method a `uint8` return type only describes `x()`. A getter that promises a compatible callable can admit the method. The checker needs to know which member supplies the read, including whether an own field takes precedence.
 
 Repeated own field definitions share one storage contract per property key and per static/instance placement. Conflicting explicit types, metadata, `readonly` or layout controls are type errors, rather than a last declaration replacing the slot's type. Compatible repetitions retain initializer order and the last value, with one physical layout slot. A later unannotated initializer must still satisfy the existing typed slot. Entirely untyped duplicates retain JavaScript behavior; unresolved keys or dependent contracts are checked when established. This does not relax the separate restriction on redeclaring an inherited typed field.
 
