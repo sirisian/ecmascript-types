@@ -38,3 +38,5 @@ The checker already retains imported class declaration nodes. It now also retain
 This repair addresses the false rejection of an already established imported class against a completed interface application. It does not claim to finish imported generic-interface constructor resolution or declaration validation. Fresh probes also identify a separate missing imported-heritage origin for a subclass declared in the importer. The imported-interface checking repair is described in [Imported interface checking](imported-interface-contracts.md). Imported heritage and other remaining failures must be repaired at their own resolution and checking boundaries, without weakening nominal identity or treating unresolved checks as successful.
 
 The local-subclass heritage investigation is addressed in [Imported subclass heritage](imported-subclass-heritage.md), which distinguishes producer-owned constructor-origin proofs from evaluated declaration completion.
+
+For overloads and inferred forwarders whose producers and consumers form a cycle, see [Declaration contracts across module cycles](cyclic-module-contracts.md).
