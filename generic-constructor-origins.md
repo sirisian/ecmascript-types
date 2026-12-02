@@ -56,3 +56,19 @@ The engine uses its existing stable class-origin analysis in construction contri
 Focused Script and Module cases cover separate activations, compatible replacement, explicit and inferred/defaulted construction, alias chains, class-expression names, type and value arguments, outer and own parameters, intrinsic shadows, reflection without execution, erased/mutable-origin controls and checking versus temporal-dead-zone timing. The carried probes for stored constructor applications and extracted static/object methods remain failing and are recorded with paired baseline/current observations. A freshly evaluated inline generic class expression also needs its own publication/context analysis; it is not made precise by borrowing a different evaluation's class. This increment does not claim closure of the broader identity, convergence, failure-state, budget, specification or regression gates.
 
 See [generic callable publication](generic-callable-publication.md), [stored specialization bindings](stored-specialization-bindings.md) and [callable contract identity](callable-contract-identity.md).
+
+## Checking an instance against an applied ancestor
+
+A superclass edge carries an application of a particular family. For `Middle<X: uint8, Y: uint8> extends Parent.<Y>`, an instance of a subclass of `Middle.<2, 9>` can be passed to a parameter of type `Parent.<9>`. The same call with `Parent.<2>` is an Early Error when the ancestry is established. Renaming a parameter, spelling an argument by name, supplying its declared default, or re-exporting the family preserves the result. A receiving parameter and completion for the inherited method can use the same specialized signature.
+
+A value parameter uses the value admitted by its domain. The caller resolves its written arguments in its own scope. A same-named type alias at the call site cannot replace the family’s domain. The integer domain has one zero. The Number domain distinguishes the two signed zeros and compares NaN by SameValue. A type parameter bound to the singleton type `9` retains the singleton in invariant positions. Substitution follows the parameter declaration on each edge, including when successive declarations reuse a name.
+
+| Direction | Consequence for a caller and an implementation |
+| --- | --- |
+| Compare the spelling or the checker's input encoding | A constructor, an annotation and a superclass can describe one application differently. A refactoring can produce a spurious assignability error. |
+| Widen numeric literals or erase arguments while walking the base | An incompatible specialization can acquire the same apparent member or storage contract. Tooling would offer calls the receiving type cannot support. |
+| Retain each ordered binding and substitute on the edge that owns it | A checker can report the first incompatible ancestor and retain its members. Existing specialization keys, runtime admission, storage layout and reference permissions keep their roles. |
+
+For checking, the work follows the established ancestry and the argument records requiring substitution. Recursive types use the existing relation and substitution guards. An implementation can share closed argument records. Runtime dispatch, subclass instance layout and ordinary untyped construction require no additional operations for this comparison. These are algorithmic observations. Production latency and allocation rates require separate measurements.
+
+Rust's const parameters supply a value of the declared parameter type. That distinction helps explain forwarding. The runtime family identity and an executable JavaScript superclass expression are additional requirements here. [Rust Reference, generic parameters](https://doc.rust-lang.org/reference/items/generics.html#const-generics)
