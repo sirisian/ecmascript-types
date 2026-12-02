@@ -4485,6 +4485,28 @@ A sealed class is the proposal's closed hierarchy. Combined with type objects be
 
 An implementation must match the obligation's instance property identity and member kind, with a compatible full signature. Each arm of an abstract method is an obligation of its own. An arm with other parameter types that is not compatible is an overload beside it, not an implementation of it, so a concrete class that declares only ```area(scale: number)``` still leaves ```area()``` unimplemented, while an abstract subclass may add such an overload for a class below it to complete. A static method or a field with the same name does not implement an abstract instance method. Getter and setter obligations are distinct, and computed Symbol keys retain their identity. Generator implementations are compared through their `Generator` or `AsyncGenerator` carrier return, and async implementations through their `Promise` return. Compatible inherited implementations count unless masked by a nearer declaration. An abstract redeclaration obeys ordinary signature compatibility and return covariance before becoming the nearest contract for its subclasses; `uint8` is not a covariant replacement for `number`. Determinable failures are early errors even inside an unused function.
 
+A checked call through an abstract method with fixed, required value parameters uses the names in that declaration. A compatible body may declare fewer parameters and can still inspect every supplied argument.
+
+```js
+abstract class Reporter {
+  report(ok: boolean, final: boolean): string { return "flags"; }
+}
+abstract class Sample extends Reporter {
+  abstract report(first: uint8, second: uint8): string;
+}
+class Pair extends Sample {
+  report(value: uint8): string {
+    return String(value) + "/" + arguments.length + "/" + String(arguments[1]);
+  }
+}
+function describe(sample: Sample) {
+  return sample.report(second: 9, first: 3);
+}
+describe(new Pair()); // "3/2/9"
+```
+
+The inherited Boolean overload still handles two Booleans. A later subclass that provides a matching two-argument implementation gets the ordinary call. When ordinary dispatch finds no match, a shorter body can receive the call if it implements this abstract declaration and the supplied values satisfy the full contract. Equally long implementations compete over their declared parameters. An unresolved choice between different lengths is ambiguous. The body receives the original receiver and every argument in parameter order. A concrete default still applies to an explicit `undefined` that the abstract parameter accepts. Starting a `super` lookup above the shorter body cannot reach it.
+
 An ```abstract``` class cannot be instantiated: ```new Shape()``` on one is a TypeError. It exists to be extended, carrying shared implementation and declaring the members its subclasses must supply. An ```abstract``` method is a signature with no body; a concrete subclass must implement every inherited abstract method, or itself be declared ```abstract```. An abstract member may be a method, getter or setter signature. Abstract fields are not part of the proposal; an interface can require a property independently of how a class implements it.
 
 ```js
