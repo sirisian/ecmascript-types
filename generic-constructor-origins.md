@@ -80,3 +80,17 @@ A builder in `new Box.<Nine()>()`, `class Child extends Box.<Nine()>` or a `Box.
 Use the argument's stored result when a spread or variadic run determines the slot. A named run keeps its elements until the next name. An erased family can change between applications, so its actual value decides which result kind is legal. For a statically established family, a wrong kind or a closed out-of-range value is diagnosable before the body. A pending superclass value argument has to complete before an invariant comparison or a competing overload can decide the caller's result.
 
 Resolving every builder as a type refused valid value computations. Treating every scalar result as a singleton type would also accept a mistaken value in a type slot. Distinct result kinds preserve both meanings with one syntax and one specialization key. Rust's const parameters likewise have declared types. Rust restricts the forms available in generic const arguments and supplies no precedent for evaluating a mutable ECMAScript class receiver. [Rust Reference](https://doc.rust-lang.org/reference/items/generics.html#const-generics) · [ECMAScript class definition evaluation](https://tc39.es/ecma262/multipage/ecmascript-language-functions-and-classes.html#sec-runtime-semantics-classdefinitionevaluation)
+
+## Inferred returns from computed class applications
+
+```js
+class Box<N: uint8> { size() { return N; } }
+function Succ(x: uint8): uint8 { return x + 1; }
+function make<N: uint8>() { return new Box.<Succ(N)>(); }
+const small = make.<2>();
+const large: Box.<9> = make.<8>();
+```
+
+The two calls produce widths 3 and 9. Each construction supplies the family and arguments its constructor actually received. An inferred result carries that application through a local binding and an exported factory. A builder inside a closure can read its own enclosing parameters. Two evaluations of the same local class still create distinct families. Named slots, a spread of fixed extent and a variadic run follow the class declaration’s argument assignment.
+
+Represent an unresolved computation by its source occurrence and its generic inputs, with each input tied to its declaration. The constructor supplies the expected result for this evaluation even when its body returns a replacement object. Returning a different family or a different width fails at ordinary admission. A written destination can establish an incompatible fixed argument before execution even when another argument is pending. Re-evaluating source in a consumer could select a different builder. Using the replacement’s arguments as the expected ones would let it satisfy its own contract.
