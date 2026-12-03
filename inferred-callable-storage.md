@@ -46,3 +46,5 @@ With the reviewed engine a 48-module inferred forwarding chain required 49 impor
 `function original(x){return x;} const f := original;` succeeds. So does `const original := x => x; const f := original;`. On both the pulled and patched engines, `const original = x => x; const f := original;` fails with `rt-declaration-inference`. An independently anchored body gives the same result. The five follow-up graphs distinguish this case from an explicitly erased, replaceable source.
 
 The next review should compare requiring an explicit storage type at the first binding with recovering a provably immutable callable at the later `:=` request. Check a reassignment, an explicit `any`, shadowing, a namespace re-export, actual early alias reads and a private numeric result. An alias rule would need to justify its stable source without silently turning ordinary unannotated bindings into public declarations.
+
+The subsequent [review of immutable callable aliases](immutable-callable-aliases.md) resolves this question, including selection between functions, recursive imports, and publication after successful initialization.
