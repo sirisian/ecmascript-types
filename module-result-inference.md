@@ -70,7 +70,7 @@ The following figures count calls into the import-aware checker. Each row uses a
 
 With 2, 8 and 24 external consumers the revised totals were 8, 14 and 30, compared with 5, 11 and 27 on the pulled engine. In these cases a single module was checked at most three times. Parsing, type comparisons, contribution evaluations and runtime execution are outside this counter. The measurements give neither a general visit bound nor a latency estimate.
 
-## Remaining question about function values
+## Function values at the twentieth review
 
 A pair of recursive function values stored in `const` bindings still admits the dormant string assignment in all three layouts. This holds for arrows and ordinary function expressions. Removing the recursive edge from the arrow pair exposes the error. Writing the two storage views as `(b: boolean) => Dog` also exposes it, and the valid unannotated call returns a Dog.
 
@@ -87,4 +87,4 @@ Prefer the same contribution rule when a stable function value's declaration, co
 | Production performance and resources | Permit equivalent declaration-context queries to share work. Retain enough context to distinguish captured and adopted types. Charging or allocating compiler state on every ordinary invocation would require a separate justification. |
 | Specification, evolution and timing | Reuse the existing recursive contribution, contextual adoption and initialization rules. Require a proven stable callable before an early rejection. A failing capture, replacement or temporal-dead-zone control would reopen this implementation strategy. |
 
-The five activation, context and replacement controls ran separately from the module matrix. The open engine work is extending result ownership to these function values while preserving those observations.
+The five activation, context and replacement controls ran separately from the module matrix. The subsequent review extends result ownership to directly stored, visibly typed literals. It records the closure-activation, initializer-timing and failed-link controls, along with the remaining explicit-storage case. [Stored closure results](stored-closure-results.md)
