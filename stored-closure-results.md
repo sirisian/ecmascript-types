@@ -77,3 +77,5 @@ The high-confidence direction is to judge `:=` from the completed Static Type of
 | Prior art and limits | The proposal's own typed-initializer and participation rules directly govern this syntax. ECMAScript supplies lexical scope and initialization order. Other languages' default local inference policies cannot decide this opt-in boundary. |
 | Production performance and resources | Reuse completed callable and binding queries, including a completed unknown. Compare checker entries for a chain of imports and for many clients sharing one callable. |
 | Specification, evolution and timing | Make the failure depend on the completed input to the storage judgment. Rejecting every imported unannotated literal would also reject established types. Publishing a result merely because storage was requested would need a separate change to the participation rule. |
+
+The follow-up resolves the direct `:=` examples and records the remaining ordinary immutable-alias question. [Callable values in explicitly inferred storage](inferred-callable-storage.md)
