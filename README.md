@@ -2737,22 +2737,23 @@ const a = new C();
 a.a = a.b(5);
 ```
 
-A class satisfies an interface with the members it declares, on itself or on a class it extends. The built-in iteration protocols are interfaces like any other, so a class names one in ```implements``` to be passed where it is asked for. Implementing an interface implements each interface it extends, with the members it inherits, and a class is not an array, so it cannot implement an interface that extends an array or tuple type. `C` inherits nothing named `a`, so it declares `a` itself; assigning `a.a` after construction would not have made `C` implement `A`.
+A class satisfies an interface with the members it declares, on itself or on a class it extends. The built-in iteration protocols are interfaces like any other, so a class can declare its protocol relationship with ```implements```. Implementing an interface implements each interface it extends, with the members it inherits, and a class is not an array, so it cannot implement an interface that extends an array or tuple type. `C` inherits nothing named `a`, so it declares `a` itself; assigning `a.a` after construction would not have made `C` implement `A`.
 
 Note that since ```b``` isn't overloaded, defining the type of the member function ```b``` in the class ```C``` isn't necessary.
 
 Once a class implements an interface it cannot remove that contract. Attempting to delete the member ```a``` or the method ```b``` is a type error: it is reported before evaluation when the receiver type and key establish the violation, and throws a TypeError otherwise.
 
-Declaring ```implements``` is also what lets a class be USED as the interface. A class that merely happens to have the members does not satisfy an interface-typed binding or parameter: a class states a construction and an identity as well as a shape, and it is the identity its type is for. The shape without the identity is written as an object type, and that satisfies structurally everywhere.
+Declaring `implements` establishes a nominal relationship between the class and that interface application. A binding, parameter or return that receives a value by value can also admit a class instance through its effective public members. The receiver checks the required members, including their types and writability.
 
 ```js
 interface Small { m(): uint8; }
-class Rich { m(): uint8 { return (0 := uint8); } }   // no implements clause
-// let s: Small = new Rich();                        // TypeError: Rich is not assignable to Small
-let s: Small = (new Rich() := Small);                // stated, and therefore allowed
+class Rich { m(): uint8 { return (0 := uint8); } }
+let s: Small = new Rich();
+new Rich() is Small;                                 // true
+Reflect.isAssignable(type Rich, type Small);         // false
 ```
 
-The value question is separate and is answered structurally: ```new Rich() is Small``` is ```true```, because that asks whether the value has the members rather than whether a declaration promised them. This is the same split as a numeric boundary - what a checker can see it holds to the stricter rule, and what arrives untyped is checked on the way in.
+The initializer above establishes the obligations of the receiving binding. The membership query tests the value. The type-to-type query asks about a declared relationship. For example, a class that implements the empty `Marker.<uint8>` can also pass through a by-value `Marker.<string>` binding. Its declared application remains `Marker.<uint8>`. Generic subtype bounds and mutable references keep their own subtype and location requirements.
 
 ### Typed Assignment
 
@@ -4156,6 +4157,8 @@ A base class selected by a callback can supply overloads a subclass cannot enume
 A saved method that already dispatches over inherited overloads reflects the signatures it can use now. If a base method changes from `n(s: string): string` to `n(flag: boolean): boolean`, the next `Reflect.typeOf(saved)` and the next checked assignment of that function see the boolean arm. The Type Object obtained before the change still describes the string arm. The design review also compares registration orders when a partial introduces the first base method of that name. [Saved methods and later base overloads](live-inherited-methods.md)
 
 A partial adding a more specific base method must preserve the results already promised by the derived method. If a derived method promises a number for every `Animal`, an inherited overload that would return a string for a `Dog` cannot join it. The same obligation applies to static methods. A partial extending a different constructor or matching a different generic application can proceed. [Late partials and inherited contracts](late-partial-contracts.md)
+
+A partial and a subclass can arrive through different modules in either order. The declaration that combines incompatible arms fails, including a class expression or a newly formed generic application. When several existing applications match a partial, a known conflict in any one rejects the contribution before its first member is installed. [Class families and partial registration](partial-family-contracts.md)
 
 In `const x: Box.<uint16> = new Box.<uint8>(1)`, the receiving annotation can initialize a specialization before the expression reads `Box`. If both applications have established identities and successful construction yields the allocated instance, the mismatch is an early type error. An ordinary constructor permitted to return a different object can instead return a `Box.<uint16>`. The receiving annotation checks that actual object.
 
