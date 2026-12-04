@@ -4149,6 +4149,8 @@ An inherited ordinary contract belongs to the overload that implements it. Suppo
 
 A generic factory that returns `new C.<T>()` reads the family currently held by `C`. If an uncalled factory captures a mutable Script-global, a later Script can replace it before the call. Its inferred result cannot promise an instance of the original class merely because that class introduced the name. Capturing `const Family = C` while its origin is known does preserve that promise. A known bad application through this capture fails during checking. A later call through a replaced binding checks the selected family, including its inherited getter obligations. [Constructor origins](class-origin-order.md)
 
+Two subclasses can both inherit the `text` overload from a method-only `Parent.<9>` even when `Parent` is a mutable Script binding. If the first application changes the binding, its subclass retains the original superclass and the next subclass reads the replacement. A partial method's computed name can make that change when the specialization is first built. [Superclass selection during initialization](class-origin-order.md#superclass-selection-during-initialization)
+
 Two arms of one set that are ambiguous for some argument list are a TypeError at the class that declares the second, as they are in one scope. And overload resolution runs when the call does, on the arguments' values, so an arm one class adds can take a call that the checker typed against another class's arm. Where the run time may choose one arm over another for arguments both accept, the one it chooses must return a subtype of the other's return, as an override must:
 
 ```js
