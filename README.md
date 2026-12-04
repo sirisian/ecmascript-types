@@ -5571,6 +5571,8 @@ This extension covers typed Temporal signatures, units as an enumeration, and du
 
 A class case can omit a trailing parameter that has a default. With `U: type = T`, the case `Pair<const X>` selects pairs whose two type arguments agree. A written `_` in the second position accepts any argument there. [Defaulted positions in class specializations](class-selector-defaults.md)
 
+A function case can use the same shorthand. A stored application and an inferred call use the selected declaration's return type when the owner arguments and filter determine it. [Defaulted positions in callable specializations](callable-selector-defaults.md)
+
 [Generics](generics.md)
 
 ### Higher-Kinded Types
