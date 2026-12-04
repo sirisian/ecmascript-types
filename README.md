@@ -5573,6 +5573,8 @@ This extension covers typed Temporal signatures, units as an enumeration, and du
 
 A class case can omit a trailing parameter that has a default. With `U: type = T`, the case `Pair<const X>` selects pairs whose two type arguments agree. A written `_` in the second position accepts any argument there. [Defaulted positions in class specializations](class-selector-defaults.md)
 
+A scalar default can call a generic builder using its written arguments. Type parameters receive Type Objects and value parameters receive values checked against their domains. An integer bound in a case filter uses its value after conversion. [Generic builders in defaults and case filters](generic-builder-defaults.md)
+
 A function case can use the same shorthand. A stored application and an inferred call use the selected declaration's return type when the owner arguments and filter determine it. [Defaulted positions in callable specializations](callable-selector-defaults.md)
 
 An established class application exposes the methods, fields and accessors of its selected case. A consumer can depend on a case's literal return type across a re-export. [Member types of selected class cases](selected-class-members.md)

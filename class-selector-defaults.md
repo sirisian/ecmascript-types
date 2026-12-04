@@ -51,7 +51,7 @@ A test with 1, 4 and 16 independent evaluations of a family requested the defaul
 
 A failed prefix skips an otherwise throwing default when the actual argument was supplied explicitly. If matching reaches that default, the original exception propagates. If a selected class body throws, a retry can succeed and the two spellings then reuse that constructor. Reopen the choice if equal completed applications select different bodies, a default reads a capture from another declaration, or merely ordering two candidates runs a user computation again.
 
-Two ordinary primary defaults also expose independent engine limitations. A generic builder called as `Elem.<T>()` loses its explicit argument, and a builder returning an integer for a value parameter is checked as if it had to return a type. A separate disjointness control accepts simple `X < 3` and `Y > 3` filters but cannot currently prove the same split with a typed cast around the threshold, even with both selectors fully written.
+A generic call in a primary default retains its explicit arguments. A scalar value parameter checks the resulting value against its domain. Fully written and shortened selectors can establish disjointness using a fixed-width integer literal converted to the capture's domain. [Generic builders in defaults and case filters](generic-builder-defaults.md)
 
 The callable design extends the same equality to direct, inferred and stored function applications. [Defaulted positions in callable specializations](callable-selector-defaults.md)
 
