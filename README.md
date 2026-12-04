@@ -4151,6 +4151,8 @@ A generic factory that returns `new C.<T>()` reads the family currently held by 
 
 Two subclasses can both inherit the `text` overload from a method-only `Parent.<9>` even when `Parent` is a mutable Script binding. If the first application changes the binding, its subclass retains the original superclass and the next subclass reads the replacement. A partial method's computed name can make that change when the specialization is first built. [Superclass selection during initialization](class-origin-order.md#superclass-selection-during-initialization)
 
+A base class selected by a callback can supply overloads a subclass cannot enumerate. If the subclass declares `m(local: uint8): number`, an inherited `m(next: boolean): boolean` can still accept `d.m(next: true)`. A superclass constructor can even install an own `m` on the instance. The receiving type and the method that actually runs each enforce their contracts. [Calling overloads across an unresolved superclass](open-method-overloads.md)
+
 Two arms of one set that are ambiguous for some argument list are a TypeError at the class that declares the second, as they are in one scope. And overload resolution runs when the call does, on the arguments' values, so an arm one class adds can take a call that the checker typed against another class's arm. Where the run time may choose one arm over another for arguments both accept, the one it chooses must return a subtype of the other's return, as an override must:
 
 ```js

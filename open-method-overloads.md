@@ -1,0 +1,51 @@
+# Calling overloads across an unresolved superclass
+
+A subclass can document the overload it contributes even when a factory supplies its superclass. A call through that subclass can also reach a more specific inherited method or a property installed on the instance. The checker needs different evidence to validate the declaration, choose a body and promise a result.
+
+```javascript
+class Base {
+  m(next: boolean): boolean { return next; }
+}
+function choose() { return Base; }
+class Child extends choose() {
+  m(local: uint8): number { return 7; }
+}
+const yes: boolean = new Child().m(next: true);
+```
+
+`yes` receives `true`. Changing its receiving type to `string` throws a TypeError during evaluation. Changing just the label to `missing` reaches actual dispatch and throws before entering a method body. With a fully established superclass, an impossible call remains an Early Error. A separate mistake inside an argument, such as passing a string to a known boolean parameter, also remains an Early Error.
+
+## The distinguishing cases
+
+| Change one fact | Consequence |
+| --- | --- |
+| The inherited arm accepts `Dog` and returns a string. The subclass arm accepts `Animal` and returns a number. Pass a `Dog`. | The narrower inherited arm can win even though the local arm admits the value. In this proposal a receiving type can also participate in ranking. The string context gets the inherited string and the number context gets the local number. This applies on the instance and static sides. |
+| Replace the base method with a constructor that defines its own `m` on `this`. | Ordinary instance lookup finds that value first. A function returning `"field"` can satisfy a string position. A number position rejects the string at execution. If the own property holds ordinary data, reading and calling it are distinct operations. |
+| Save an instance member, a known static method or a known method read through `super`. | The first value may be an ordinary function installed by the base. The other two preserve the established method receiver requirement on extraction. `.call` supplies the receiver. An opaque `super` lookup may itself have no known method declaration. |
+| Use a literal computed key, a taken optional chain, destructuring, an imported class or a re-export. | These forms preserve the same evidence. An optional chain that short-circuits skips its arguments. A known intermediate class can carry an incomplete group from an earlier edge. |
+| Install a method-only partial before declaring the subclass. | A matching known primary contributes its instance and static arms. A nonmatching specialization or a shadowing class contributes none. A body or parameter default is dormant at registration. Computed names and decorators have their own evaluation points. |
+
+## Alternatives and decision
+
+The alternatives below use the same runtime and type-boundary examples. Closing every dispatch set would require changing the language's object model and its interoperation with JavaScript. The choice here is independent of the size of that engineering project.
+
+| Design criterion | Treat the local declaration as complete | Fall back only when no local arm matches | Use the evidence of the actual read | Seal or snapshot the dispatch set |
+| --- | --- | --- | --- | --- |
+| Usefulness and expressiveness | Rejects the inherited boolean call and a configurable library API. A cast through `any` recovers it. | Supports new labels but rejects a valid string result when both arms admit a dog. | Supports both calls and the own-field example. The local declaration still checks its implementation. | Expresses closed hierarchies well. Dynamic factory users need an adapter or a new opt-in class form. |
+| Ergonomics and tooling | Signature help looks exhaustive and reports real inherited names as typos. | Predictions depend on an apparently applicable local arm that might lose. | Tools can list declared arms as known candidates and show that runtime lookup can admit others. A typo in an open group reports at the call. Capturing a known superclass gives earlier feedback. | An explicit seal is visible. Explaining the live JavaScript view and the snapshot requires two call models. |
+| Correctness and safety | Infers the wrong result and can assume data is callable. | A local positive match establishes neither the winning return nor the presence of a prototype method on the instance. | Uses actual lookup, ranking, receiving types and independent access and receiver contracts. A saved property keeps its identity. No value copy, alias or reference lifetime changes. | A sound snapshot must fix the property and all relevant arms, including across mutation and partial registration, or revalidate at the call. |
+| ECMAScript compatibility and adoption | Typed and erased calls on the same object disagree about whether evaluation can begin. | Preserves ordinary execution only for the calls admitted by its shortcut. | Retains ordinary get, call, effects, short-circuiting and receiver binding. Some former early errors move to execution and some formerly rejected programs complete. | Sealing can forbid an existing field or later update. Adapters or guards would need specified identity, reflection and invalidation behavior. |
+| Coherence and composition | A re-export or an opaque supplier can make a valid inherited signature disappear. | Adding a broad local arm can make a previously accepted narrow inherited use invalid. | Direct, computed, optional, extracted and linked reads use the same reason for deferral. Known static or super method identity can establish a receiver requirement independently. | A new notion of closedness must cross module, inheritance and generic boundaries. |
+| Prior art and limits | Java's complete candidate search does not justify discarding inherited candidates. | Neither Java's overload rules nor Rust's implementation coherence gives a visible local arm priority over a hidden inherited one here. | ECMAScript supplies property and receiver order. Java illustrates why ranking needs a candidate set. Rust illustrates what a known implementation can establish. | Rust has implementation coherence and Java has closed declaration information at a call site. Neither language demonstrates that a JavaScript subclass lacks own properties installed by its base. |
+| Production performance and resources | Cheap checking, but a false rejection cannot be repaired by optimizing dispatch. | Can try local ranking and still require full runtime ranking. Caching the local winner needs guards for the property and competing arms. | A reference checker can walk known ancestry and retain one qualifier on the member. Direct calls retain normal runtime dispatch. No language-level wrapper, extra argument evaluation, object shape or new cache key is required. | A closed world could specialize calls aggressively. Open membership would require guards, invalidation or copying sets. Costs depend on live subclasses, sites and updates. |
+| Specification and evolution | Deterministic but contradicts established lookup and the inherited-overload rule. | The dog and own-field programs distinguish this rule observably from actual dispatch. | Specifies when a proof is sufficient and when the ordinary runtime boundary decides. Engines can optimize against the same semantics. | Would require migration rules and coordination with reflection, partial classes, cross-module use and untyped property replacement. |
+
+The dog example rules out trusting an apparently successful local match. The own-field example also rules out treating every instance read as a callable with implicit `this`. On a known static method or resolved prototype method via `super`, that receiver obligation survives. A named overload, its body and an overriding declaration remain available for declaration checks even when a call cannot infer the winner. A precision improvement would need a portable proof covering the actual property and all candidates that could change the outcome.
+
+The reference interpreter observes one factory evaluation and one construction for a shared receiver. Across 1, 4 and 16 calls, the receiver getter and argument each execute 1, 4 and 16 times. A successful inherited method body runs once per call. With an invalid label the same receiver and argument effects occur and the bodies run zero times. These are operation counts. Production latency, memory usage and machine-code size have not been measured. An implementation that caches a proof must account for ordinary property changes and overload membership or fall back to established runtime lookup.
+
+A saved static method can cross into `(this: any, next: boolean) => boolean` when the actual group supplies that signature. Its `this` annotation describes the receiver of `.call(D, true)`. It consumes no argument position. A free call through the view fails during checking. A receiver-bearing view with an absent signature reaches callable admission and fails during evaluation. A receiver-free target is already incompatible with a method known to require an object. The existing gradual admission rules still apply to untyped JavaScript functions.
+
+A later partial can change the base after a derived method has already been saved. The present engine preserves the saved identity. In the test where the base initially has no method of that name, the saved function still throws for the newly added base argument and `super` can already reach it. The membership rule for a previously obtained function remains a separate open task.
+
+ECMAScript defines ordinary property reads and the special lookup base of `super`. Java resolves a method invocation using its candidate methods and applicability rules. Rust's inherent implementations and coherence rules apply to declared types and traits. [ECMAScript OrdinaryGet](https://tc39.es/ecma262/multipage/ordinary-and-exotic-objects-behaviours.html#sec-ordinaryget) | [ECMAScript super](https://tc39.es/ecma262/multipage/ecmascript-language-expressions.html#sec-super-keyword) | [Java method applicability](https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.12.2) | [Rust implementations](https://doc.rust-lang.org/reference/items/implementations.html)
