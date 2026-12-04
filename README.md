@@ -4438,6 +4438,8 @@ This is kind of niche, but it's consistent with other method definitions, so it'
 
 A partial class names an existing lexical target and introduces no binding. Known non-class targets are early errors across nested scopes and immutable aliases; valid outer classes and class aliases remain usable. Shadowing follows ordinary lexical resolution, and dynamic targets keep runtime checking.
 
+A partial can add a conversion to an existing class. A saved overload uses it on calls after the partial successfully registers. A failed registration publishes none of its conversions. [Conversion operators in partial classes](partial-conversion-publication.md)
+
 A ```partial class``` re-opens an existing class - one declared earlier, in another module, or an intrinsic - to add methods and operators to it. The ```partial``` keyword is required: a bare re-declaration of an already-declared class is a TypeError, not a silent extension, so a program can never fork a class's behavior by accident.
 
 A partial that contains a known member-name collision is rejected as one declaration. Suppose `B` defines `m`, `D` extends `B`, and a later Script tries to add both `fresh` and `m` to `D`. After the resulting `TypeError` is caught, an existing instance still uses `B.m`, and `D.prototype` has neither new property. A later valid partial can add `fresh`. For a generic class the check includes its existing matching applications and protects future applications from the rejected contribution. A computed key does not run merely to check for a different, already established collision.
