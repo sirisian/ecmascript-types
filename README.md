@@ -4153,6 +4153,10 @@ Two subclasses can both inherit the `text` overload from a method-only `Parent.<
 
 A base class selected by a callback can supply overloads a subclass cannot enumerate. If the subclass declares `m(local: uint8): number`, an inherited `m(next: boolean): boolean` can still accept `d.m(next: true)`. A superclass constructor can even install an own `m` on the instance. The receiving type and the method that actually runs each enforce their contracts. [Calling overloads across an unresolved superclass](open-method-overloads.md)
 
+A saved method that already dispatches over inherited overloads reflects the signatures it can use now. If a base method changes from `n(s: string): string` to `n(flag: boolean): boolean`, the next `Reflect.typeOf(saved)` and the next checked assignment of that function see the boolean arm. The Type Object obtained before the change still describes the string arm. The design review also compares registration orders when a partial introduces the first base method of that name. [Saved methods and later base overloads](live-inherited-methods.md)
+
+In `const x: Box.<uint16> = new Box.<uint8>(1)`, the receiving annotation can initialize a specialization before the expression reads `Box`. If both applications have established identities and successful construction yields the allocated instance, the mismatch is an early type error. An ordinary constructor permitted to return a different object can instead return a `Box.<uint16>`. The receiving annotation checks that actual object.
+
 Two arms of one set that are ambiguous for some argument list are a TypeError at the class that declares the second, as they are in one scope. And overload resolution runs when the call does, on the arguments' values, so an arm one class adds can take a call that the checker typed against another class's arm. Where the run time may choose one arm over another for arguments both accept, the one it chooses must return a subtype of the other's return, as an override must:
 
 ```js
