@@ -55,4 +55,4 @@ Two ordinary primary defaults also expose independent engine limitations. A gene
 
 The callable design extends the same equality to direct, inferred and stored function applications. [Defaulted positions in callable specializations](callable-selector-defaults.md)
 
-A separate class-member example has a timing question. Assigning the string result of a method declared only on the selected case to a numeric binding throws after execution starts, even with the fully written class selector. The typed alias control rejects an incompatible assignment before any module body starts. A constant or argument-dependent call in an alias default uses ordinary metered evaluation. In a re-export graph, the computed incompatibility is reported after the producer and bridge run, before entry to the consumer.
+A consumer with an established receiver and a definite class case uses that case's member type. The class and alias examples now reject an incompatible result at the same checking boundary. A computed default can require the producer and any re-exporting dependency to run before the consumer is checked. [Member types of selected class cases](selected-class-members.md)
