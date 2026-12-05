@@ -4164,6 +4164,8 @@ A clause-free override with the same input types keeps the actual base method's 
 
 An override may repeat or weaken an inherited entry condition. An override that adds `where x > 0` above an unrestricted base is rejected when the two methods meet, even if a partial supplies the base method later. Two factories can spell a condition identically and capture different limits. For `uint8`, `x > 0` and `x >= 1` agree. Passing 0.5 distinguishes them for `number`. [Admission of overriding entry predicates](override-entry-predicates.md)
 
+If a base promises a result greater than its argument, a child that widens the entry still owes that result on every accepted call. A result-only override keeps the inherited entry. An explicit guard on a result can limit the promise to a particular domain. [Inherited result obligations](inherited-result-obligations.md)
+
 A partial adding a more specific base method must preserve the results already promised by the derived method. If a derived method promises a number for every `Animal`, an inherited overload that would return a string for a `Dog` cannot join it. The same obligation applies to static methods. A partial extending a different constructor or matching a different generic application can proceed. [Late partials and inherited contracts](late-partial-contracts.md)
 
 A partial and a subclass can arrive through different modules in either order. The declaration that combines incompatible arms fails, including a class expression or a newly formed generic application. When several existing applications match a partial, a known conflict in any one rejects the contribution before its first member is installed. [Class families and partial registration](partial-family-contracts.md)

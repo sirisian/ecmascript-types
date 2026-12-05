@@ -56,8 +56,6 @@ The alternatives examined were checking only at calls, comparing predicate text 
 
 Sources for the comparison are the [Ada Reference Manual, section 6.1.1](https://www.adaic.org/resources/add_content/standards/12rm/html/RM-6-1-1.html), [ECMAScript Module Environment Records](https://tc39.es/ecma262/multipage/executable-code-and-execution-contexts.html#sec-module-environment-records), and the [ECMAScript Number type](https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html#sec-ecmascript-language-types-number-type).
 
-## Open result guarantee
+## Inherited results
 
-A base accepts `y > 3` and promises `return > y`. A child can validly accept `x >= 3`. On input 5, a body that returns 5 currently succeeds in both engines. A second control gives the base `return > 4` and the child `return > 0`. The child currently returns 1. Entry admission is now settled for these examples. The result guarantee still needs independent treatment.
-
-Retain every applicable inherited result obligation through the selected body's completion. Compare adding inherited checks with rejecting incompatible stated result promises at admission. Distinguish an exact repeated guarantee from an independent one with getter and body counts. Check both registration orders, multiple inherited results, saved functions, and async or generator completion. Record the accepted domain of each parent when testing inputs admitted only by the child's weakening. A conditional generic override with a `Reflect.isAssignable` filter has a separate result-compatibility question.
+A base that accepts `y > 3` and promises `return > y` can be overridden by a method accepting `x >= 3`. The joint result rule refuses a child that returns 5 for 5 or 3 for 3. The follow-up also covers a conditional promise, repeated getters and separate captures in both registration orders. A conditional method-generic overload filtered by `Reflect.isAssignable` presents a separate applicability question. [Inherited result obligations](inherited-result-obligations.md)
