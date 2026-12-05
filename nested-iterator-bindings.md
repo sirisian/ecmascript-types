@@ -44,7 +44,7 @@ Ordinary ECMAScript destructuring has a defined way to step, initialize nested p
 
 ## Open boundaries and evidence that would change the decision
 
-A single value can supply an object property and an iterator in different declaring methods. The replay's getter yields 4 when called first and 10 when called after the same object's iterator closes. Both orders are observable. Extending path sharing to mixed object and iterator demands requires a choice about when to perform an unmatched getter and which declaring order controls it. Compare reversed publication and inheritance orders before treating the operations as interchangeable.
+A value can supply both a property and an iterator. The getter in the ordering example yields 4 before the iterator closes and 10 afterward. The mixed-pattern review defines how selected binding, inheritance order and each open element determine which value a promise sees. Its examples also reverse partial publication and make both protocols throw. [Mixed property and iterator bindings](mixed-contract-bindings.md)
 
 A declaring default can read an earlier parameter or a lexical capture. The same initializer code in two closures produces 4 or 7, and a supplied 8 suppresses it. A computed key can select `a` on one evaluation and `b` on the next. A contract that names an entire rest binding can require an unbounded sequence. These cases remain separate from finite plain iterator paths.
 
