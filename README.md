@@ -4168,6 +4168,8 @@ If a base promises a result greater than its argument, a child that widens the e
 
 A base method can destructure `{v}` and promise `return > v` even when the child names the whole object. A missing fixed property is read before the child body. A child that already binds it under another name supplies its initialized local. [Inherited object-pattern bindings](inherited-pattern-bindings.md)
 
+For an inherited promise over `[, limit]`, a child can bind `[first]` or accept the whole iterable. Both obtain the limit from one traversal. A selected iterator finishes the required prefix before it closes. [Inherited iterator positions](inherited-iterator-positions.md)
+
 A partial adding a more specific base method must preserve the results already promised by the derived method. If a derived method promises a number for every `Animal`, an inherited overload that would return a string for a `Dog` cannot join it. The same obligation applies to static methods. A partial extending a different constructor or matching a different generic application can proceed. [Late partials and inherited contracts](late-partial-contracts.md)
 
 A partial and a subclass can arrive through different modules in either order. The declaration that combines incompatible arms fails, including a class expression or a newly formed generic application. When several existing applications match a partial, a known conflict in any one rejects the contribution before its first member is installed. [Class families and partial registration](partial-family-contracts.md)
