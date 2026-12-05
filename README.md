@@ -4174,6 +4174,8 @@ A promise over `[[limit]]` reads the inner value while its outer iterator is sti
 
 An inherited promise can read a fixed property of an iterator element or an element of a property. The selected binding runs first. Remaining reads follow the effective contracts while each iterator element is available. [Mixed property and iterator bindings](mixed-contract-bindings.md)
 
+If the base promises `return > v` for `{x: v = limit}`, a child can accept the whole object. An absent or undefined `x` reads the base's `limit` before the child body. A supplied value skips the lookup. Two bindings with equal primitive literal defaults can share a live local. [Declaring binding defaults](declaring-binding-defaults.md)
+
 A partial adding a more specific base method must preserve the results already promised by the derived method. If a derived method promises a number for every `Animal`, an inherited overload that would return a string for a `Dog` cannot join it. The same obligation applies to static methods. A partial extending a different constructor or matching a different generic application can proceed. [Late partials and inherited contracts](late-partial-contracts.md)
 
 A partial and a subclass can arrive through different modules in either order. The declaration that combines incompatible arms fails, including a class expression or a newly formed generic application. When several existing applications match a partial, a known conflict in any one rejects the contribution before its first member is installed. [Class families and partial registration](partial-family-contracts.md)
