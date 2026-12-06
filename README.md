@@ -4180,6 +4180,8 @@ If a base method promises `return > N` and its override uses `m<_>`, the saved f
 
 A plugin can supply that base promise after a child function has been saved. New calls use the published promise. A generator already running finishes under the promise it had on entry. The same specialization arguments must reach each intervening method for its ancestor's promise to apply. [Late publication of selector contracts](late-selector-contracts.md)
 
+A partial can supply a subclass’s first own method for an inherited lookup. Saved base functions retain their bodies, and later lookups use the published descriptor. [Method ownership in partial classes](partial-member-ownership.md)
+
 A partial adding a more specific base method must preserve the results already promised by the derived method. If a derived method promises a number for every `Animal`, an inherited overload that would return a string for a `Dog` cannot join it. The same obligation applies to static methods. A partial extending a different constructor or matching a different generic application can proceed. [Late partials and inherited contracts](late-partial-contracts.md)
 
 A partial and a subclass can arrive through different modules in either order. The declaration that combines incompatible arms fails, including a class expression or a newly formed generic application. When several existing applications match a partial, a known conflict in any one rejects the contribution before its first member is installed. [Class families and partial registration](partial-family-contracts.md)
