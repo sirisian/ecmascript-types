@@ -1320,6 +1320,8 @@ view[1, 2, 3] = 10; // cells[57] is 10
 
 ### Conversions
 
+A derived class can accept a message through `new E("message")` while rejecting `E(7)` and `7 := E`. For a scalar, the selected target class needs a converting constructor or an inbound operator, which a registered partial can supply. A checker diagnoses a proven missing route before evaluation. See [scalar conversion to a class with a native superclass](native-superclass-conversion.md) for the examples and design criteria.
+
 Calling an immutable alias of a known Type Object preserves its explicit-conversion contract and exact-literal behavior. Resolve the alias initializer in its own lexical scope. Shadowing and explicit `any` erasure keep their existing meanings; a mutable or unknown value is not a proved conversion target. No initializer or type builder executes to discover that target, and initialization order is unchanged.
 
 **A value of one value type never implicitly becomes a value of another.** ```uint8``` does not widen to ```uint16```, ```float32``` does not widen to ```float64```, and ```number``` is a value type like the rest, so it converts to none of them. Every conversion between distinct value types is written out. This is the rule Rust, Swift, and Go use, and it exists because there is no widening that is lossless for every pair: ```int64``` to ```float64``` loses precision above 2^53, and a language that admits the easy cases has to enumerate the hard ones anyway.
