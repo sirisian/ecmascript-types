@@ -144,11 +144,25 @@ function Array.of<T: type>(...items: [].<T>): [].<T>;
 ## Reading an Object's Own Properties
 
 ```js
-function Object.keys(o: object): [].<string>;
+function Object.keys(o: object); // fresh ordinary Array of string keys
 function Object.values<V: type>(o: { [key: string]: V }): [].<V>;
 function Object.entries<V: type>(o: { [key: string]: V }): [].<[string, V]>;
 function Object.fromEntries<V: type>(entries: Iterable.<[string, V]>): { [key: string]: V };
 ```
+
+The fresh arrays created by `Object.keys`, `Object.getOwnPropertyNames` and the ordinary string-separator path of `split` start with string elements. Their length is a Number and ordinary writes can introduce other values. A receiving annotation such as `const names: [].<string> = Object.keys(o)` adopts the actual array, including an empty one, using the existing typed-storage rules. A custom `Symbol.split` returns its own value.
+
+The choice turns on two independent observable operations. A Number counter can compare with the fresh array's length. A numeric value pushed before adoption remains a Number. The default `split` and borrowed key-producing functions obey the same rule. A custom `Symbol.split` returns its own value.
+
+| Direction | Consequence for source code, type safety and execution |
+| --- | --- |
+| Stamp all results or rewrite the loop | Signature help can promise a string array, but raw writes convert and Number loops fail. Rewriting the harness fixes neither ordinary JavaScript nor the element change. |
+| Choose the stamp from the lexical checking mode | Moving a function between modules can change its returned array. An alias to the same intrinsic could select another behavior. It requires tracking origins through every entry point. |
+| Retain ordinary arrays and adopt at an explicit boundary | Existing code sees the ECMAScript array. The boundary checks the current contents and establishes the lifetime contract on that same array. A typed client can name its promised element type. One validation at adoption suffices. |
+| Return a separate typed copy or wrapper | Typed and raw access can coexist, but identity and writes diverge across aliases. An explicit conversion can already request independent storage where that is the author's intent. |
+| Widen comparisons or model the initial elements as permanently typed | Widening cross-family comparisons changes unrelated arithmetic. A claim about initial contents alone cannot constrain a later push. An inference refinement would need to end at every relevant mutation or escape. |
+
+ECMAScript gives standard key producers ordinary arrays and specifies delegation to `Symbol.split`. TypeScript's library annotations assist static consumers without changing JavaScript arrays. Rust's typed containers constrain mutation at the container boundary. These distinctions favor an explicit receiving contract. The regression cases cover raw reads, mutations, identity through an alias, adoption failure and reflective invocation. [ECMAScript Object.keys](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-object.keys) | [ECMAScript String.prototype.split](https://tc39.es/ecma262/multipage/text-processing.html#sec-string.prototype.split) | [Rust Vec](https://doc.rust-lang.org/std/vec/struct.Vec.html)
 
 ```Object.keys``` answers strings whatever it is given, so it needs no type parameter. The other three carry the value type, and they are stated over an index signature rather than over a specific object type: a signature that named one would not describe the call a program actually writes, which is over an object whose properties are known individually. Where the argument's properties have differing types the value type is their union, which is what an index signature over that object already means.
 

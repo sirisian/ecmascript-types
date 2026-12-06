@@ -2636,7 +2636,7 @@ Reflect.isAssignable(B, A);    // true
 Reflect.isAssignable(A, B);    // false
 ```
 
-A base is an interface, or any type with a structural form: an object type, an array type, a tuple type or a function type, written directly, through an alias, or as an intersection of these. A function type is a base only for an interface whose members are all call signatures, since call signatures do not mix with named members. An interface that extends an array or tuple type is that type with named members, the same as the intersection spelling:
+A base is an interface, or any type with a structural form: an object type, an array type, a tuple type or a function type, written directly, through an alias, or as an intersection of these. A function base contributes call signatures alongside other members. An interface that extends an array or tuple type is that type with named members, the same as the intersection spelling:
 
 ```js
 type ClassReflection = { name: string | undefined; abstract: boolean; };
@@ -4716,7 +4716,7 @@ new SerializablePoint().serialize(); // '{"x":0,"y":0}'
 
 The `value` bound admits value types. Class formation then requires a value-class base or a fixed-length array of value elements. For example, `Serializable.<uint8>()` reaches the heritage check and throws. A reference-class mixin can take an ordinary constructor value with `function M(Base) { return class extends Base {}; }`. Each class's layout and inherited members follow from the base selected for that evaluation.
 
-In the current grammar, `{ new(): Text }` declares a method named `new`. The spelling `{ "new"(): Text }` describes `holder.new()` in both the current grammar and the proposed revision. A constructor can have that static method and accept different arguments under `new`. The proposed revision uses an unquoted `new(): Text` in a type body to describe construction. [Constructor operands and mixins](constructor-operands.md) | [Construct signatures and migration](construct-signatures.md)
+A consumer can require construction with `new (id: uint8) => Text` or `{ new(id: uint8): Text }`. A quoted `"new"(): Text` describes a call to `holder.new()`. A class can expose both with different parameters and results. The migration command quotes ordinary methods written under the earlier grammar. [Constructor operands and mixins](constructor-operands.md) | [Construct signatures and migration](construct-signatures.md)
 
 A mixin can declare a promise on the class it returns with `return class extends Base implements Text {}`. The resulting class verifies the local and inherited declarations against that interface. [Mixin result overloads and interface claims](mixin-result-overloads.md)
 
