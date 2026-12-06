@@ -4695,7 +4695,7 @@ const Box = value class <T: type extends value> {
 const a = new Box.<uint8>(0);
 ```
 
-A mixin is a function taking a constructor and returning a class expression that extends it. The constraint is a construct signature, the same form used to pass a class as a value elsewhere in this proposal:
+A mixin is a function taking a constructor and returning a class expression that extends it. The design sketch below uses a construct signature to describe the instance type that construction of the supplied class produces.
 
 ```js
 type Constructor<T: type = object> = { new(...args: [].<any>): T };
@@ -4717,6 +4717,8 @@ new SerializablePoint().serialize();
 ```
 
 The layout of a mixin's class is determined when the mixin is applied, not where it's declared, because the base is a parameter. Its kind is written where it is declared, as any class's is: ```value class extends Base``` is a mixin over value classes, and applying it to a base that is not one is a TypeError when the class is created, while ```class extends Base``` makes a class held by reference and takes any base that is not a value class. A mixin whose base is ```Constructor``` without further constraint cannot assume any field of the base.
+
+A mixin or its consumer can declare the returned class's interface directly. In `class E extends M(B) implements Text`, a local `f(x: uint8)` and the actual base's `f(x: string)` can satisfy calls on the same receiver. If source checking cannot establish which class `M` returns, class completion verifies the declared overloads. The reference engine currently reads the `new(...args)` member of the constructor-constraint sketch above as a method named `new`. An executable example uses `return class extends Base implements Text {}`. [Mixin result overloads and interface claims](mixin-result-overloads.md)
 
 ### SIMD Operators
 
