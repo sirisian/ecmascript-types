@@ -4305,7 +4305,7 @@ class LaserRangefinder extends Rangefinder {
 
 Parameters need no variance rule. A derived method with different parameter types declares an overload, per the resolution above, rather than overriding anything.
 
-```new.target``` has type ```T | undefined``` where ```T``` is the constructor type of the class, so it narrows like any nullable union.
+`new.target` currently has static type `any`. An ordinary call supplies `undefined`. During construction, `Reflect.construct` can supply a constructor unrelated to the class whose body is running. [Constructor operands and mixins](constructor-operands.md)
 
 Override return compatibility uses the declared return where present and the published inferred return otherwise, on both sides. Publication must be established before dependent comparisons are final. Removing a redundant return annotation cannot remove an override error. A genuinely unknown return remains unknown, and a different parameter signature still introduces an overload.
 
@@ -4695,12 +4695,10 @@ const Box = value class <T: type extends value> {
 const a = new Box.<uint8>(0);
 ```
 
-A mixin is a function taking a constructor and returning a class expression that extends it. The design sketch below uses a construct signature to describe the instance type that construction of the supplied class produces.
+A mixin can take a base as a value or as a reified type argument. This value-class mixin uses the type argument directly in `extends`. Its default derived constructor forwards the arguments supplied to the resulting class.
 
 ```js
-type Constructor<T: type = object> = { new(...args: [].<any>): T };
-
-function Serializable<TBase: type extends Constructor>(Base: TBase) {
+function Serializable<Base: type extends value>() {
   return value class extends Base {
     serialize(): string {
       return JSON.stringify(this);
@@ -4712,13 +4710,15 @@ value class Point {
   x: float32;
   y: float32;
 }
-value class SerializablePoint extends Serializable(Point) {}
-new SerializablePoint().serialize();
+value class SerializablePoint extends Serializable.<Point>() {}
+new SerializablePoint().serialize(); // '{"x":0,"y":0}'
 ```
 
-The layout of a mixin's class is determined when the mixin is applied, not where it's declared, because the base is a parameter. Its kind is written where it is declared, as any class's is: ```value class extends Base``` is a mixin over value classes, and applying it to a base that is not one is a TypeError when the class is created, while ```class extends Base``` makes a class held by reference and takes any base that is not a value class. A mixin whose base is ```Constructor``` without further constraint cannot assume any field of the base.
+The `value` bound admits value types. Class formation then requires a value-class base or a fixed-length array of value elements. For example, `Serializable.<uint8>()` reaches the heritage check and throws. A reference-class mixin can take an ordinary constructor value with `function M(Base) { return class extends Base {}; }`. Each class's layout and inherited members follow from the base selected for that evaluation.
 
-A mixin or its consumer can declare the returned class's interface directly. In `class E extends M(B) implements Text`, a local `f(x: uint8)` and the actual base's `f(x: string)` can satisfy calls on the same receiver. If source checking cannot establish which class `M` returns, class completion verifies the declared overloads. The reference engine currently reads the `new(...args)` member of the constructor-constraint sketch above as a method named `new`. An executable example uses `return class extends Base implements Text {}`. [Mixin result overloads and interface claims](mixin-result-overloads.md)
+In an object or interface type, `{ new(): Text }` declares a method named `new`. It describes `holder.new()`. A constructor can have such a static method as well as a constructor with different parameters. [Constructor operands and mixins](constructor-operands.md)
+
+A mixin can declare a promise on the class it returns with `return class extends Base implements Text {}`. The resulting class verifies the local and inherited declarations against that interface. [Mixin result overloads and interface claims](mixin-result-overloads.md)
 
 ### SIMD Operators
 
