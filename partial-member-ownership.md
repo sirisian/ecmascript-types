@@ -55,3 +55,5 @@ The engine recognizes a single concrete annotated method on the inherited side. 
 [Ordinary overloads added by a partial](partial-ordinary-overloads.md) follows the numeric and string example through checking, registration and invocation. Competing selector cases and argument-dependent obligations still need the winning base promise for the actual specialization and ordinary arguments.
 
 The interface controls also expose an independent question about the scope of a promise. If only the subclass declares an interface requiring `x > 2`, a call to the superclass’s shared method on an unrelated superclass instance already fails at `x = 1` in the pulled engine. Applying the ownership change still gives that result. Distinguish the declaring class, receiver and saved function before deciding how an interface claim can constrain such calls. The review retains root-claim and subclass-claim examples.
+
+A subclass interface claim applies to calls on receivers belonging to that subclass. The base function keeps its declaring home when borrowed. [Inherited method selection and completion](inherited-method-completion.md)

@@ -53,3 +53,5 @@ The engine composes concrete, nongeneric ordinary method signatures with establi
 A narrower overload can change which body runs on arguments accepted by the base. The single-parameter class case now distinguishes positional calls, old labels and a label introduced by the partial. An isolated entry restriction on the narrower class also has a positional compatibility check at registration. [Result promises on displaced overloads](displaced-overload-contracts.md)
 
 The broader implementation questions concern the relationship between old and selected bindings when two labels change positions, when a rest collects them, or when a reference or conversion changes what the body can observe. Competing specializations also require a choice of owner and type arguments. Equal-parameter single-method overrides keep their existing entry, reference and result rules.
+
+Complete group ranking identifies a witness to a stronger entry. Stable, mutable and contributed constructor examples distinguish declaration checking from registration. [Inherited method selection and completion](inherited-method-completion.md)

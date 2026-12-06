@@ -72,3 +72,5 @@ The engineering tradeoff follows from the call semantics. More work at publicati
 ## Interpreter measurements
 
 The scale control makes 1, 4 or 16 subclasses, saves each method, registers one base overload, and makes one stored explicit call and one ordinary call per subclass. In the pulled engine both calls enter the generic body. In the reviewed engine each declaration runs once per subclass. At 16 descendants the counts change from 32 generic and zero base calls to 16 of each. The review file records the timing samples' medians. Each measures a fresh realm's whole Script, including parsing and checking. These samples demonstrate scaling of the observable work and do not isolate registration latency or production-engine throughput.
+
+The intrinsic string-target filter admits the conflicting string binding. The boolean-target filter excludes it. The publication proof runs neither a candidate nor a replacement getter. [Inherited method selection and completion](inherited-method-completion.md)

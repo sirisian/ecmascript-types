@@ -4188,7 +4188,7 @@ A narrower class overload keeps the result promised for each call its base previ
 
 When an overload reorders parameter labels, an inherited result reads the live parameter that received the same supplied argument. A positional call and a named call can therefore use different parameters of the same body. [Argument correspondence in displaced results](overload-argument-correspondence.md)
 
-An inherited result reads the selected method's initialized parameter when a shared call omits it. An explicit value can fail the same promise. [Defaults in displaced overload results](displaced-parameter-defaults.md)
+An inherited result reads the selected method's initialized parameter when a shared call omits it. An explicit value can fail the same promise. [Defaults in displaced overload results](displaced-parameter-defaults.md) A shorter winning method can leave a declaring default with no selected local. Competing cases, receiver-scoped interface claims, and observing a declaring pattern through an iterator are covered in [Inherited method selection and completion](inherited-method-completion.md).
 
 A partial adding a more specific base method must preserve the results already promised by the derived method. If a derived method promises a number for every `Animal`, an inherited overload that would return a string for a `Dog` cannot join it. The same obligation applies to static methods. A partial extending a different constructor or matching a different generic application can proceed. [Late partials and inherited contracts](late-partial-contracts.md)
 
