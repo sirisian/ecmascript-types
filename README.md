@@ -4716,7 +4716,7 @@ new SerializablePoint().serialize(); // '{"x":0,"y":0}'
 
 The `value` bound admits value types. Class formation then requires a value-class base or a fixed-length array of value elements. For example, `Serializable.<uint8>()` reaches the heritage check and throws. A reference-class mixin can take an ordinary constructor value with `function M(Base) { return class extends Base {}; }`. Each class's layout and inherited members follow from the base selected for that evaluation.
 
-In an object or interface type, `{ new(): Text }` declares a method named `new`. It describes `holder.new()`. A constructor can have such a static method as well as a constructor with different parameters. [Constructor operands and mixins](constructor-operands.md)
+In the current grammar, `{ new(): Text }` declares a method named `new`. The spelling `{ "new"(): Text }` describes `holder.new()` in both the current grammar and the proposed revision. A constructor can have that static method and accept different arguments under `new`. The proposed revision uses an unquoted `new(): Text` in a type body to describe construction. [Constructor operands and mixins](constructor-operands.md) | [Construct signatures and migration](construct-signatures.md)
 
 A mixin can declare a promise on the class it returns with `return class extends Base implements Text {}`. The resulting class verifies the local and inherited declarations against that interface. [Mixin result overloads and interface claims](mixin-result-overloads.md)
 

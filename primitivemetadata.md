@@ -1258,6 +1258,8 @@ validateInstance(user); // false, pattern violated
 
 Native typed JSON parsing that runs these constraints during the parse itself is specified in [Serialization](serialization.md). The decorator pattern here is the userland form and the way to express field name overrides.
 
+The deserializer uses the proposed zero-argument construct signature. It checks the value returned by `new cls()`. [Construct signatures](construct-signatures.md)
+
 ```js
 const schemaKey = Symbol('schema');
 
@@ -1291,7 +1293,7 @@ function serialize<T: type>(instance: T): { [key: string]: any } {
 	return result;
 }
 
-function deserialize<T: type>(cls: { new(): T }, data: { [key: string]: any }): T {
+function deserialize<T: type>(cls: new () => T, data: { [key: string]: any }): T {
 	const instance = new cls();
 	for (const { name, wireName } of Reflect.getMetadata.<Reflect.Class, T>()[schemaKey]) {
 		instance[name] = data[wireName]; // implicit cast -> triggers meta validate

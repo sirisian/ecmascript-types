@@ -496,6 +496,8 @@ Note: There's a comment about 'alice' being a dynamic value because a hardcoded 
 
 A native, fused version of this boundary (parsing, validation, and typed allocation in one pass) is specified in [Serialization](serialization.md). The reflective pattern below remains the way to express wire-name mappings and custom policies.
 
+The deserializer uses the proposed zero-argument construct signature. It checks the value returned by `new cls()`. [Construct signatures](construct-signatures.md)
+
 ```js
 // String constraints like pattern/minLength/maxLength come from the
 // StringBounds meta type defined in the primitive metadata proposal.
@@ -532,7 +534,7 @@ function serialize<T: type>(instance: T): { [key: string]: any } {
 	return result;
 }
 
-function deserialize<T: type>(cls: { new(): T }, data: { [key: string]: any }): T {
+function deserialize<T: type>(cls: new () => T, data: { [key: string]: any }): T {
 	const instance = new cls();
 	
 	// 1. Mutation phase: Populate the fields.

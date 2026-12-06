@@ -1186,9 +1186,12 @@ Present on contexts that represent declaration sites where initialization logic 
 Defining specialized target decorators is done by overloading a decorator's parameter types and context.
 
 ### Class
+
+The context supplies the decorated class as `T`. Registering an initializer requires no promise about the arguments its constructor accepts.
+
 ```js
 namespace Reflect {
-	interface Class<T: type extends { new (...args: [].<any>): any }> extends Reflect.ClassReflection {
+	interface Class<T: type> extends Reflect.ClassReflection {
 		addInitializer(initializer: () => void): void;
 	}
 }
@@ -2287,6 +2290,8 @@ export class UITree extends HTMLElement {
 
 ### Dependency injection
 
+Use the same reified class to look up constructor parameters and to construct the service. The container supplies the actual argument list. A constructor with required dependencies can participate. [Constructor operands and mixins](constructor-operands.md)
+
 ```js
 const injectKey = Symbol('inject');
 
@@ -2301,8 +2306,8 @@ function inject<T: type, TMethod: type, TClass: type>(
 	metadata[injectKey] = { token };
 }
 
-function resolve<T: type>(cls: { new(...args: [].<any>): T }, container: Container): T {
-	const params = Reflect.getReflectionByIndex.<Reflect.ClassMethodParameter, typeof cls>('constructor');
+function resolve<T: type>(container: Container): T {
+	const params = Reflect.getReflectionByIndex.<Reflect.ClassMethodParameter, T>('constructor');
 	const ctorArgs = params.map(p => {
 		// Explicit token takes priority
 		const token = p.metadata[injectKey]?.token;
@@ -2312,7 +2317,7 @@ function resolve<T: type>(cls: { new(...args: [].<any>): T }, container: Contain
 		// Fall back to auto-resolution by type
 		return container.getByType(p.type);
 	});
-	return new cls(...ctorArgs);
+	return new T(...ctorArgs);
 }
 
 class OrderService {
@@ -2336,7 +2341,7 @@ container.register('database', () => new PostgresDatabase());
 container.register('mailer', () => new SmtpMailer());
 container.registerByType.<Logger>(() => new ConsoleLogger());
 
-const service = resolve(OrderService, container);
+const service = resolve.<OrderService>(container);
 ```
 
 ### Declarative routing
