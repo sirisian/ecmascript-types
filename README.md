@@ -4182,6 +4182,8 @@ A plugin can supply that base promise after a child function has been saved. New
 
 A partial can supply a subclass’s first own method for an inherited lookup. Saved base functions retain their bodies, and later lookups use the published descriptor. [Method ownership in partial classes](partial-member-ownership.md)
 
+A partial can add a string overload to a subclass that inherits a numeric method. Both signatures remain available, including their argument labels and results. [Ordinary overloads added by a partial](partial-ordinary-overloads.md)
+
 A partial adding a more specific base method must preserve the results already promised by the derived method. If a derived method promises a number for every `Animal`, an inherited overload that would return a string for a `Dog` cannot join it. The same obligation applies to static methods. A partial extending a different constructor or matching a different generic application can proceed. [Late partials and inherited contracts](late-partial-contracts.md)
 
 A partial and a subclass can arrive through different modules in either order. The declaration that combines incompatible arms fails, including a class expression or a newly formed generic application. When several existing applications match a partial, a known conflict in any one rejects the contribution before its first member is installed. [Class families and partial registration](partial-family-contracts.md)
