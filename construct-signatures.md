@@ -149,6 +149,56 @@ Rebuilding a reflection preserves the source contract through the `constructCont
 
 Sources for these comparisons include the Rust Reference on closure types, the TypeScript handbook on construct signatures and ECMAScript's intrinsic construction order. [Rust closures](https://doc.rust-lang.org/reference/types/closure.html) · [TypeScript construct signatures](https://www.typescriptlang.org/docs/handbook/2/functions.html#construct-signatures) · [Reflect.construct](https://tc39.es/ecma262/multipage/reflection.html#sec-reflect.construct)
 
+### Forwarding a constructor through a native adapter
+
+A construct signature belongs to a particular use of a constructor value. Two consumers can borrow the same constructor under different signatures. Each invocation below can be evaluated independently. It calls `Build` once and checks that the returned object is an instance of `Result`.
+
+```javascript
+class Result {}
+type Make = new () => Result;
+function Build() { return {}; }
+
+function viaCall(k: Make) { return Reflect.construct.call(null, k, []); }
+function bindTarget(k: Make) { return Reflect.construct.bind(null, k); }
+function viaApply(k: Make) {
+  const pair: [Make, any] = [k, []];
+  return Reflect.apply(Reflect.construct, null, pair);
+}
+
+viaCall(Build);       // TypeError
+bindTarget(Build)([]); // TypeError
+viaApply(Build);      // TypeError
+```
+
+The alternatives have different consequences even when the target function is identical.
+
+| Direction | Ergonomics and completion | Prior art, including Rust | Production-engine cost | Correctness and reference liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| End the view at every native adapter | Moving an invocation into `.call` or partial application silently weakens the promised result. | ECMAScript's intrinsic adapters forward the argument values. Rust forwards a captured typed value when a closure calls another function. | Minimal metadata, but an otherwise valid constructor specialization loses its contract. | Permits invalid results after one binding decision. | Reject. |
+| Attach the contract to the constructor or create a wrapper for it | An erased use enforces another consumer's signature, or equality and `new.target` change. Tooling cannot assign one signature to a constructor used through two views. | A Rust newtype is explicit. ECMAScript bound functions already have specified identity and construction behavior. | Per-object state or wrappers complicate shapes and constructor inline caches. | Conflates independent views and risks changing identity or reference behavior. | Reject. |
+| Carry the evaluated argument occurrence through the actual intrinsic and bound argument lists | Signature help describes the view in scope. Capturing the argument before binding and supplying it later agree. A caller can erase the view explicitly. | A Rust closure can capture an argument by value, and each Rust tuple field has its own type. JavaScript additionally performs observable property reads and allows an independent newTarget. | Sparse call metadata can accompany the affected slots. Bound functions can retain it with their existing bound arguments. The constructor and its instances keep their ordinary shapes. | Preserves independent views of one value, exactly-once reads and the original reference permissions. A replacement function receives its ordinary arguments. | **Adopt.** |
+
+A typed factory can supply the operand in the other direction. If `get(): Make` returns `Build`, then `Reflect.construct(get.call(null), [])` checks the same result as `Reflect.construct(get(), [])`. This also applies to a bound factory and the apply intrinsics. If the factory declares its result as `any`, the caller receives its ordinary constructor value. Both cases call the factory once.
+
+**Array-like argument lists.** Reading a declared tuple element, field or array element supplies its own contract. The indexed Get follows ordinary prototype lookup. A shadowing untyped field supplies its own value. A getter or proxy trap can supply its admitted return, and a proxy that delegates the read preserves the slot actually reached. A checked proxy member supplies its own contract. A fresh list literal can also carry the exact typed value occurrence that supplied a data property. Reuse it only while the same property contribution and value still reach the indexed read. Changing only enumerability, configurability or writability preserves that contribution. An explicit same-value write, deletion, replacement or intervening erasure withdraws it. An ordinary stored list with no independent element contract makes no such promise.
+
+| Source of the operand passed to the genuine `Reflect.construct` | Observable result with `Build` above |
+| --- | --- |
+| `Reflect.apply(Reflect.construct, null, [k, []])` where `k: Make` | The fresh first argument retains `Make`. Construction throws `TypeError` after one call. |
+| `const pair: [Make, any] = [k, []]` followed by `Reflect.construct.apply(null, pair)` | The declared first slot supplies `Make`, including after an ordinary write through that slot. |
+| `const pair: any = [k, []]` or a first slot declared `any` | The stored list supplies no constructor view. The ordinary result is `{}`. |
+| An array-like object with `get 0(): Make` | The one getter call supplies the view. A thrown exception escapes before construction. |
+
+The array-like boundary also requires a choice when the programmer supplies a fresh literal.
+
+| Direction | Ergonomics and completion | Prior art | Production-engine cost | Correctness and liveness | Other and decision |
+| --- | --- | --- | --- | --- | --- |
+| Preserve initializer contracts on every untyped list | An element shown as `any` would still enforce a hidden signature after storage or reassignment. | Rust tuple fields have declared or inferred static types. An erased JavaScript list offers no equivalent contract. | Tracking every untyped write extends metadata lifetimes and complicates ordinary element stores. | The same constructor used twice can have different obligations. A later read cannot recover which occurrence the author meant. | **Reject.** Hidden obligations would outlive explicit erasure. |
+| Require a declared element type on every list | Changing `r.call(null, k, args)` to `r.apply(null, [k, args])` silently loses the signature visible on `k`. | Rust infers fresh tuple element types. ECMAScript performs observable indexed reads for `apply`. | Typed storage gives a cheap lookup, but this loses an available specialization for inline literals. | Keeps reference decay and works for stored tuples. Drops useful evidence even when the exact element evaluation is known. | **Reject.** The observed result changes solely from introducing a fresh list. |
+| Forward the fresh element until its contribution changes, and use an independent contract on later reads | The inline spelling preserves the signature shown for `k`. A stored tuple documents its element types. An erased slot behaves as declared. | Rust keeps the element's type in a tuple. ECMAScript additionally allows getters, deletion and replacement during list creation. | A direct literal can lower to argument slots. Where intervening effects are possible, guard the value contribution or perform the ordinary indexed read. No instance shape or constructor identity changes. | Preserves one ordered read per index, constructor identity and existing reference permissions. Only a checked slot or getter can establish a view on a later read. | **Adopt.** Attribute-only changes preserve the value contribution. A same-value write supplies a new one. |
+
+For `Reflect.apply(Reflect.construct, null, outer)`, the outer list is read before entering `Reflect.construct`. An invalid newTarget then fails before the inner argument list is read. A distinct valid newTarget retains the target's entry obligations and supplies its own construction result rule. If target and newTarget resolve to the same constructor through different views, the target occurrence supplies the result obligation. Bound prefixes retain the view's declaring predicate environment. Forwarding cannot turn a by-value input back into a writable reference. [ECMAScript Function.prototype.call, apply and bind](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-function.prototype.call) · [Bound function exotic objects](https://tc39.es/ecma262/multipage/ordinary-and-exotic-objects-behaviours.html#sec-bound-function-exotic-objects) · [Reflect.construct](https://tc39.es/ecma262/multipage/reflection.html#sec-reflect.construct) · [Rust closure capture](https://doc.rust-lang.org/reference/types/closure.html) · [Rust tuple types](https://doc.rust-lang.org/reference/types/tuple.html)
+
 ### Rules an implementation must distinguish
 
 | Boundary | Proposed rule and distinguishing case |
