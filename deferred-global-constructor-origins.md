@@ -42,7 +42,7 @@ Argument evaluation and default initialization precede a body's read. Multiple k
 
 Constructor identity and the selected instance-test protocol are still separate. This change recovers a declared hook's argument contract only when the constructor value is established; it does not establish ordinary nominal membership, freeze `Symbol.hasInstance`, or bypass receiving and reference-liveness checks.
 
-## Test correction and remaining work
+## Instance-test fixtures and validation
 
 Three neighboring negative tests previously expected an Early Error from an **uncalled** function reading a mutable Script-global `C`: direct, inherited and specialized hooks. Their original source forms are valid open-context controls, as the two-Script example demonstrates. The negative tests now include a source invocation. The portable corpus also retains the original uncalled forms, immutable aliases and inner self bindings, and checks both later-Script outcomes. These are corrected fixtures plus recovered known-call precision, not three unchanged tests newly passing.
 
@@ -50,15 +50,49 @@ The corpus records body-entry counts, error class and diagnostic code/rule/phase
 
 Validation on engine base `491a126440c3b803bbe3cf3acca0cd2e7b8677d1`: all 50 new cases pass; the saved untouched base misses 13 of their required early-diagnostic outcomes. The combined focused gates have 532 passes and the same seven narrowing failures across 539 tests. The engine bundle and strict spec build pass. The compiler retains its 37 baseline diagnostics and the changed-source lint comparison retains 68 baseline findings, with no added findings. The full extension suite is deferred.
 
-A separate constructor consumer remains inconsistent with the same chosen rule:
+## Direct construction
+
+The same binding can supply two different constructors over a Script's lifetime. Each `new` checks the value read at its own operand. That read precedes argument evaluation. A write while computing an argument can change the next construction.
 
 ```javascript
-class C { constructor(x: uint8) {} }
-function f() { return new C("s"); }
-globalThis.eval("C = class { constructor(x: string) {} };");
-f();
+// First Script
+class C { constructor(n: uint8) {} }
+function make() { return new C("s"); }
+
+// Later Script in the same realm
+C = class { constructor(s: string) { this.text = s; } };
+make().text; // "s"
 ```
 
-Both the pulled engine and this increment report `RT_ASSIGNABILITY` before entering the first Script. The replacement should instead supply the actual constructor contract at the dynamic operation. Applying each direction in the matrix above gives the same recommendation: propagate actual constructor-origin uncertainty into this consumer, preserve independent nominal type denotations, and retain runtime checking. Freezing the declaration or trusting its original signature is rejected for the same reasons; blanket erasure of all constructor contracts would lose stable closed diagnostics. This is a recorded follow-up, not an expected-failure conformance fixture or a claim that all constructor consumers have been repaired.
+The first Script can define `make`. If the later Script calls it before replacing `C`, the original parameter rejects the string at runtime. If the first Script calls `make()` immediately after its declaration, the established constructor gives an Early Error before that Script starts. A top-level `const Saved = C` can retain that contract in an unused function. A `const Saved = C` inside the function captures the value when the function runs.
 
-Next work is to audit that constructor-signature fallback, then continue the seven narrowing failures with positive operation-specific effect evidence. Keep the range, family-constraint and generator-return design notes unchanged.
+| Direction | Ergonomics and completion | Prior art, including Rust | Real-engine cost | Correctness and reference liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Recover the declared class whenever the operand has its name | Signature help can suggest the wrong parameter and reject valid code before it runs. | A Rust struct constructor denotes an item. An ECMAScript expression can read an assignable cell. | A name lookup is cheap. A cache keyed by the old declaration would need a value guard. | Carries obsolete parameters, abstractness and instance fields past a write. The declaration cannot certify a reference. | Reject. The two Scripts above demonstrate the false positive. |
+| Require one exact class for every construction judgment | Fixes the stale declaration but drops diagnostics on independently captured conditional arms and on an explicitly typed constructor parameter. | Rust's function pointers retain a signature across choices of function item. ECMAScript also permits values from different declarations to meet the same construct signature. | Requires little analysis. It discards useful input to existing checking and specialization. | Loses required checks on known alternatives and explicitly written contracts, including reference parameters. | Reject. One class identity is a stronger premise than those checks require. |
+| Use the operand's established class, the existing rule for conditional alternatives, and any independently written contract | Signature help can show the selected or explicitly promised parameters. A wrong guess at an open read fails at the reached boundary. | ECMAScript captures the constructor before evaluating arguments. Rust distinguishes a constructor item from a value used to call it. JavaScript adds mutable bindings and later Scripts. | Reuses source-position and bounded alternative analysis. It adds no wrapper, instance field, shape transition or runtime lookup. An optimizer specializing on identity still needs its usual guard. | Parameters, abstractness and an inferred exact result follow the selected origin. A written receiving type or construct signature and all reference-liveness checks continue to apply. | **Recommend.** This preserves each obligation with the evidence that establishes it. |
+
+A known call establishes enough context to diagnose the constructor arguments there. Function return inference and unannotated locals can publish contracts that apply on subsequent activations. Those contracts need evidence that survives the next call.
+
+```javascript
+// First Script
+class C { tag: uint8 = 1; }
+function make() { return new C(); }
+String(make().tag); // "1"
+
+// Later Script
+C = class { tag: string = "replacement"; };
+make().tag; // "replacement"
+```
+
+| Direction for inferred contracts | Ergonomics and completion | Prior art, including Rust | Real-engine cost | Correctness and reference liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Publish the class from a known call | Completion suggests `uint8` for `tag` after the replacement. A valid later return throws. | Rust can retain a nominal result for a fixed constructor item. JavaScript permits the next activation to read a different constructor. | Cheap to cache, but a guard on the first call does not protect later activations. | A call-specific fact becomes an unconditional receiving obligation. | Reject. The second Script demonstrates the observable failure. |
+| Publish the conditional result with runtime guards or per-call specializations | Could describe individual calls. The function's reflected result would need a rule for which specialization it exposes. | A Rust generic function can instantiate a declared parameter per call. This example declares no type parameter and ECMAScript constructors may change between calls. | A specialized IC may guard the value and deoptimize, but mandatory per-activation contract selection adds work and metadata. | Would add a dependent return contract to the language. Each selected result would still need its receiving and liveness checks. | Reject as a language requirement. A guarded optimization can preserve the observable rule. |
+| Publish only evidence that survives future invocations | An open inferred result makes fewer promises in completion. A written return type or capture made outside the body can still promise an exact class. | Rust's fixed return signature is a useful analogy for the lifetime of a published promise. ECMAScript determines the constructor anew on each evaluation. | The checker can carry one fact about how the origin was established. Instance layout and call dispatch are unaffected. | An immediate bad argument remains diagnosable. A later replacement can supply a different valid result, and independent receiving and liveness checks still run. | **Recommend.** |
+
+The type in `function make(): C` still denotes the declared class. Returning an unrelated replacement instance must meet that written type. With an inferred result, an open `new C()` supplies no exact instance to cache on the function. A constructor parameter declared `k: new (n: uint8) => object` likewise checks its own inputs even when the caller supplies an unknown constructor. The same source-position rule applies to inherited and implicit constructors, fixed-array construction and explicit generic applications. Conditional alternatives retain the proposal's existing checks when their origins are established.
+
+The portable fixtures compare the defining Script with later invocations, record body-entry counts and distinguish static diagnostics from runtime errors. They exercise erased and immutable aliases, independent construct signatures, a written nominal return, an inherited array constructor and replacement during argument evaluation. The latter invokes the original and replacement bodies once each. Rust's tuple structs provide a close item-constructor example, while a function pointer can hold different callable values with one signature. [ECMAScript EvaluateNew](https://tc39.es/ecma262/multipage/ecmascript-language-expressions.html#sec-evaluatenew) · [Rust struct expressions](https://doc.rust-lang.org/reference/expressions/struct-expr.html#tuple-struct-expression) · [Rust function pointer types](https://doc.rust-lang.org/reference/types/function-pointer.html)
+
+The direct-construction corpus adds 31 individual Scripts and 11 same-realm sequences. Engine base `10cc6434d8d5f7a7147d04c7930ec26966bd2163` meets 20 of their 42 expected outcomes. The revised checker meets all 42. Earlier negative fixtures for parameter binding, inherited constructors and abstract classes now establish their operand with a source invocation, immutable capture or block-local class. The contextual generic test likewise uses a block-local class so its truthiness assertion has a stable nominal result.
