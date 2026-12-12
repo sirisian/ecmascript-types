@@ -20,6 +20,30 @@ A class with `implements Has.<Bad>` and `get(): string` fails declaration verifi
 
 An unresolved import at parse time is not evidence that the name cannot denote a generic constructor. Resolve the import and repeat the dependent check. A known non-constructor remains invalid. A declaration failure available from the resolved graph is reported before module bodies run; a check requiring evaluation keeps the existing per-module pre-body boundary and unavailable-input rules.
 
+## An imported class at a by-value boundary
+
+Suppose one module exports `class E implements Has.<E>` with a public method `get(): E`. Another module exports an independent interface `Other<T: type> { get(): T; }`. The following checks make different demands.
+
+| Use in the importing module | Result | Evidence |
+| --- | --- | --- |
+| `const v: Other.<E> = new E();` | Accepted | The public method supplies the result required for the value. |
+| `Reflect.isAssignable(E, Other.<E>)` | `false` | The class declares a relationship to `Has.<E>` only. |
+| `let e: E = new E(); let ref r: Other.<E> = e;` | Rejected | A structural member match confers no right to store a different implementor through a reference. |
+| `class D extends E {}` followed by `const v: Other.<D> = new D();` | Rejected | The inherited method promises `E`. It cannot promise the more specific `D`. |
+
+Complete the identities in the public method contract using the exporting class's environment at the same boundary as the class itself. Importing a namespace or first loading either module through another entry must give the same result. No constructor or method runs to prove this. The value still undergoes the ordinary receiving operation.
+
+If a local subclass extends an imported class, the member list available before linking can be incomplete. When a receiving check needs the base declaration, keep that check pending through linking. This applies to an initializer, an argument and a returned value. A missing or incompatible member in the linked contract still fails before either body runs. An unrelated import leaves a fully local error at its original boundary.
+
+### Choosing the comparison
+
+| Direction | Ergonomics and wrong guesses | Prior art | Production cost | Correctness and liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Require a declared implementation for every use | Completion hides compatible public members when an interface moves into a module. | Rust traits require implementations, but this proposal also admits structural values. | A nominal lookup suffices. | Rejects valid by-value reception. | Reject. The local and imported forms must agree. |
+| Treat matching members as the same interface everywhere | A plausible completion could allow unsafe writes through a reference. | TypeScript's structural compatibility does not model the proposal's writable locations or reflection. Rust keeps trait identities distinct. | Pollutes nominal caches with shape-dependent evidence. | Loses bounds, specialization identity and storage invariance. | Reject. A value check cannot establish those facts. |
+| Resolve producer members by name in the importer | Adding a local class can silently redirect a result type. | Rust imports preserve the target item. | Adds repeated consumer lookups and context-dependent cache entries. | Substitutes unrelated declarations and may use unavailable bindings. | Reject. Names do not establish family identity. |
+| Complete producer member descriptions and test the receiving position | Completion follows the declared result. A wrong result fails before a call. | Rust illustrates resolved item identity. Structural receipt adds a second, narrower judgment. | Share the existing walk for the instance and its contracts. No extra receiver shapes or inline-cache cases. | Preserves family identity, runtime admission and reference checks. | **Recommend.** Keep this independent of [declared refinement](nominal-interface-refinement.md). |
+
 ## Requirements and directions
 
 A valid solution preserves declaration identity, generic parameter names and ordering, source-scoped defaults and constraints, independently checked member contracts, ordinary module order and the distinction between a Type Object's value type and the type it denotes. It grants no initialization, reference permission or liveness proof.

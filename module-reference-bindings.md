@@ -35,6 +35,16 @@ The Rust analogy is deliberately limited. Rust's ownership, exclusive mutable bo
 
 Sources: [ECMAScript Module Environment Records and GetBindingValue](https://tc39.es/ecma262/multipage/executable-code-and-execution-contexts.html#sec-module-environment-records-getbindingvalue-n-s), [Rust reference and pointer types](https://doc.rust-lang.org/reference/types/pointer.html).
 
+## Rebinding an import
+
+A named import of `let ref r` can observe a rebinding by the exporter. The import itself is an immutable indirect binding. Lexical resolution therefore rejects `ref r = x` at checking time, including inside an unused function or under a renamed import. An inner `let ref` of the same name is a different destination. An ordinary assignment to an import follows its existing JavaScript rules.
+
+| Direction | Ergonomics and wrong guesses | Prior art | Production cost | Correctness and liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Grant the import the exporter's rebinding permission | A name suggested for reading can redirect another module's storage. | ECMAScript imports are immutable. Rust does not grant write access by importing a name. | Requires a writable forwarding path and invalidation of cached referents. | Transfers authority across a module boundary without a declaration. | Reject. It would change existing write permissions. |
+| Check every rebinding at execution | A completion can suggest an invalid destination and a mistake can run both bodies. | Ordinary JavaScript import stores have runtime checks. Rust generally rejects known invalid destinations earlier. | Retains runtime checks even for resolved names. | Misses the required lexical error. A later failure cannot undo effects. | Reject for resolved destinations. Keep runtime checks for unresolved ones. |
+| Classify the nearest binding before evaluation | An editor can exclude immutable imports from rebinding targets while offering a local mutable shadow. | Combines ECMAScript's import indirection with the early permission check familiar from Rust. | Reuses lexical binding metadata without changing shapes or inline caches. | Preserves exporter writes, ordinary reads, TDZs and reference liveness. | **Recommend.** Use the existing reference-rebinding diagnostic. |
+
 ## Verification boundaries
 
 The conformance cases cover local, returned, destructured and imported references; alias rebinding; named, renamed, re-exported and namespace reads; default export distinctions; getters and proxies; temporal dead zones; typed-array invalidation; SoA field access; and unchanged import/namespace write restrictions. Repeated evaluation after a failed module checks that failure caching does not rerun its body, and that explicit later rebinding can establish a new live location.

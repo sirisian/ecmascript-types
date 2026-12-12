@@ -37,6 +37,34 @@ Purely static judgments retain their existing parsing/linking phase. Judgments r
 
 Runtime application still evaluates its base and performs the required admission. Static checks do not remove accessor/Proxy effects, class initialization, ordinary exceptions or dynamic reference checks. The selected design is independent of the size of the interpreter change.
 
+## Computed arguments and their receiving parameters
+
+```javascript
+function nine(): uint8 { return 9; }
+function singleton(): type { return type 9; }
+interface I<...N: [].<uint8>, T: type = string> {}
+const a = I.<nine(), (singleton())>;
+const b = I.<9, singleton()>;
+```
+
+Both applications select the same interface type. The value pack takes one element. The second builder returns a Type Object for the literal type `9`, so it supplies `T` even though the value `9` would fit the pack. Dropping the result kind could let the pack take both arguments and silently select the default `string`.
+
+Read through parentheses around the builder. Keep a name or spread on the written argument. A spread still supplies a tuple or an array of stated extent. For each direct call, retain its result, kind and any type-result context in the current application. Use the kind when testing pack candidates and check the assigned arguments in parameter order. No candidate split runs the builder again. Evaluate a selected scalar default at its parameter's kind in the declaring environment. Leave a bypassed default untouched. A value parameter checks the value against its domain. A type parameter checks the supplied type unchanged, so `type 9` fails `T: type extends string` even on a receiver reached through `any`.
+
+For a separate declaration `interface Text<T: type extends string> {}`, the discarded expression `Text.<arg()>` in an unused function still needs checking. If the builder returns `uint8`, both `Text.<arg()>` and `Text.<(arg())>` fail before the consumer body runs. A namespace path, a renamed re-export and an immutable alias can all identify that declaration. Evaluate the caller's argument at the prescribed boundary, with the producer's bounds and selected defaults. A failed dependency prevents that pre-body check. An argument depending on an outer parameter waits for that specialization. A getter or an erased receiver still selects the declaration at execution.
+
+### How to retain the kind
+
+These choices apply to classes, interfaces, aliases and functions. Rust's [type and const parameters](https://doc.rust-lang.org/reference/items/generics.html#const-generics) provide a useful distinction between roles. Its syntax and static resolution do not model a runtime choice of receiver or a split across this proposal's packs.
+
+| Direction | Ergonomics and cost of a wrong guess | Prior art | Production cost | Correctness and liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Infer from the outer syntax or the written index | Grouping and inserting a spread change which completion seems valid. | Rust has syntactic disambiguation but no equivalent variable pack split. | Cheap until a spread changes the offset. No object shape change. | Loses receiver and result evidence. Cannot justify speculative reads. | Reject. Refactoring changes meaning. |
+| Collapse both results to a literal record and let the domain decide | A type completion can silently fill a value pack and select a default. | Rust keeps type and const arguments distinct. TypeScript has literal types but erases type arguments. | Reuses interned records, but a flag on one would affect other uses. | Loses the distinction even when no references are involved. Could cache the wrong specialization. | Reject. The example gives the wrong result. |
+| Recompute for each candidate split | A failed guess can consume the evaluation budget or report an unrelated failure. | Rust has no corresponding runtime trial of a builder. | Repeats evaluation and context lookup during assignment. | Can repeat a read after its reference ceased to be live. Memoization alone does not establish availability. | Reject. Assignment must use the same result throughout. |
+| Defer every application to ordinary execution | Autocomplete can show a known bound yet an unused invalid application escapes checking. | Dynamic JavaScript calls behave this way. Rust checks known bounds before execution. | Repeats checks at call sites and risks extra inline-cache cases. | Preserves dynamic effects but misses required closed checks. | Reject for established declarations. Retain this timing for a genuinely dynamic receiver. |
+| Retain the kind per computed occurrence through assignment | Completion uses the actual parameter list. A wrong kind fails at the earliest justified boundary. | Like Rust, keep the two roles distinct. The retained result also handles JavaScript receivers. | A temporary tag suffices where a split needs it. No new properties, shapes or inline-cache keys. | Preserves context and order. No speculative getter, replay, reference capture or liveness exemption. | **Recommend.** Reuse the ordinary binder after assignment. |
+
 ## Imported alias origins
 
 A named import of a generic alias keeps the exporting declaration's parameter list, constraints, defaults and retained obligations. Renaming the import or passing it through a re-export does not replace that declaration. The alias's expanded result is a separate fact: `type I<T: type> = T` remains transparent, and `I.<string>` still denotes `string`. The value of the alias itself has Static Type `type`, even when its expansion denotes a primitive or an unresolved parameter.
