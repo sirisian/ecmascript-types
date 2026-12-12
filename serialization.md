@@ -6,7 +6,7 @@ The pieces this builds on: [primitive metadata](primitivemetadata.md) supplies p
 
 ## Typed JSON Parsing
 
-`JSON.parse` gains a generic overload that parses and validates in one pass:
+The generic overload of `JSON.parse` takes a document and returns a value of the requested type.
 
 ```js
 JSON.parse.<T>(text: string): T
@@ -25,7 +25,7 @@ const config = JSON.parse.<ServerConfig>(text);
 config.port; // uint16, already range-checked by the type itself
 ```
 
-Validation is layered exactly like any other boundary in the proposal. Each field is checked against its type as it's parsed, metadata constraints run their `validate` hooks on the spot, and once the object is complete the `where` clause runs as the construction boundary check. `port: uint16` needs no metadata at all; an out-of-range number is a TypeError because the integer type is the constraint.
+After converting the input to text, the parser checks the complete document's syntax before running any schema conversion, initializer or validation hook. Each field then crosses its declared type boundary. Metadata constraints apply to the converted field, and the completed object is checked against its `where` clause. The integer type itself constrains `port`, so supplying `65536` for this `uint16` field is a TypeError.
 
 ### Value mapping
 
@@ -35,22 +35,39 @@ The tuple target is what types a heterogeneous row - `[uint32, string, float32]`
 
 An absent optional member takes its declared default where it has one and otherwise stays absent, since a default is written where a value is built, which a parse is, and a member with no default has nothing to write. A short array against a tuple type takes the trailing positions' declared defaults by the same rule, and a position with no default that the array doesn't supply is a TypeError. A class target is the one place where a field the document omits and the declaration doesn't default still gets a value: the layout has a slot for every field and absence isn't representable in it, so the field's type default fills it, which is what the class section below assumes.
 
-### Numbers parse into their target type
+### Sized integers use the digits in the document
 
-A JSON number token is a digit sequence, and the grammar places no limit on its precision - only `JSON.parse`'s conversion to a float64 does. The typed overload applies the same rule as type propagation to literals in the main proposal, but to JSON text: the digits convert directly into the target numeric type with no float64 intermediate.
+A `uint64` identifier can use all 64 bits. For every `int.<N>` and `uint.<N>`, including the named widths, the parser reads the signed decimal value of the number token exactly. The result has the requested type. A nonzero fractional remainder or a value outside the target range throws a TypeError at that position. No intermediate rounding, truncation or wrapping is allowed.
 
 ```js
-type Account = { id: uint64, balance: decimal128 };
-const a = JSON.parse.<Account>('{ "id": 18446744073709551615, "balance": 0.1 }');
-a.id; // 18446744073709551615, exact
-a.balance; // 0.1 as an exact decimal, never rounded through a double
+type AccountId = { id: uint64 };
+const a = JSON.parse.<AccountId>('{ "id": 18446744073709551615 }');
+String(a.id);                               // "18446744073709551615"
+JSON.parse.<uint8>('1.20e1');               // 12
+JSON.parse.<uint8>('255.00000000000001');   // TypeError
+JSON.parse.<uint8>('1e-9999');              // TypeError
+JSON.parse.<int64>('-0.0e1000');            // 0
 ```
 
-`bigint` fields accept any digit sequence. A number token that doesn't fit its integer target, or a fractional token targeting an integer type, is a TypeError.
+The decimal point and exponent determine the mathematical value. Both signs of zero give the target integer zero. A parser can locate the first and last nonzero digits and bound the exponent by the token length and the target width before accumulating an integer. Even `1e999999999` needs no enormous power of ten.
 
-### Arrays parse into contiguous memory
+The token belongs to the **supplied position**. Array indices, tuple positions and decoded object keys select the corresponding entry of the [JSON Parse Record](https://tc39.es/ecma262/#sec-json-parse-record). For duplicate names the last definition supplies both the value and the digits. Paths in diagnostics are only for display. A key named `"a.b"` and a member `b` nested in `a` cannot share a token.
 
-A `[].<T>` field over a typed class or value type parses element by element into the array's contiguous storage. There is no intermediate array of boxed objects to build and discard; a million-vertex mesh is one allocation and one pass.
+```js
+const pair = JSON.parse.<[uint64, uint64]>('[9007199254740992, 9007199254740993]');
+pair[0] === pair[1]; // false
+
+const last = JSON.parse.<AccountId>('{"id": 1.5, "\\u0069d": 9007199254740993}');
+String(last.id); // "9007199254740993"
+```
+
+A default, an inherited value or a later replacement has no digits from the document. A write ends the original association even if the replacement Number compares equal after rounding. Deletion and conversion to an accessor also end it. An attribute-only change preserves it. A previously read field keeps the source captured with its value. Reference and shared targets apply the same integer rule at the target, without granting a reference, extending a borrow or bypassing a liveness check.
+
+Ordinary `JSON.parse`, its reviver, `any` and `number` keep their Number semantics. A floating-point target uses its existing rounding rule. The extension separately calls for exact `decimal128` and `bigint` input. Those conversions remain outside the current sized-integer specification.
+
+### Array storage and tuple positions
+
+An engine can write a `[].<T>` field over a typed class or value type directly into contiguous storage. It can also retain a private table of token ranges while building ordinary values. Either strategy must preserve syntax error precedence, the winning keys and the order of observable effects. Tuple rest elements use the receiving position's type. A missing trailing position takes its converted declared default.
 
 ```js
 value class Vertex {
@@ -87,9 +104,11 @@ class Account {
 const a = JSON.parse.<Account>('{ "id": 1, "balance": 2.5 }'); // through the declared conversion, so the constructor runs
 ```
 
+Ordinary conversion selection chooses the constructor or operator. Only that conversion runs. When it binds a supplied member to a sized integer, that member uses the document's digits. In the example, the parameter's `id: uint64` can receive the maximum `uint64`. A parameter declaring `id: number` sees a Number, and an `any` parameter receives ordinary data. Extra keys follow ordinary parameter binding. User code cannot recover the digits by passing a saved object to a later conversion.
+
 ### Enums
 
-A field typed as an enum accepts a JSON value equal to one of the enumerators' values (compared with the enum's underlying type) and parses to that enumerator. Any other value is a TypeError.
+An enum target compares the input with the enumerators in the underlying type and returns the matching enumerator. For a sized integer underlying type both admission and comparison are exact. Adjacent `uint64` members remain distinct. A value matching no member is a TypeError.
 
 ```js
 enum Role: string { Admin = 'admin', User = 'user' };
@@ -99,7 +118,9 @@ JSON.parse.<Session>('{ "user": "a", "role": "admin" }'); // role: Role.Admin
 
 ### Unions
 
-A union field is resolved first by JSON token type, then, for object shapes, by structure using the same property-superset rule as typed destructuring. A union whose members can't be distinguished by token type or structure is a compile-time TypeError at the `JSON.parse.<T>` call, since no input could ever resolve it.
+For a JSON number, an explicit `number` or `any` member already admits the ordinary value. Otherwise the narrowest directly declared sized integer that holds the exact token wins, with unsigned first at equal width. This is the integer preference used at ordinary union boundaries. It makes `uint64 | float64` and `float64 | uint64` both read `9007199254740993` as the same `uint64`. A schema that includes `number` instead explicitly allows Number rounding.
+
+If no such integer fits, the remaining alternatives are tried in canonical member order. The first successful conversion supplies the result. Token kind and object structure often distinguish the alternatives. A value like `1.00000000000000001` fails both `uint8` and `uint64` but can still be accepted by a floating-point alternative. If an earlier attempt changed a property, the next attempt reads its current value.
 
 ```js
 type Id = uint32 | string; // token type discriminates
@@ -133,7 +154,7 @@ try {
 }
 ```
 
-The typed overloads take no reviver. A reviver observes and rewrites intermediate untyped values, which is exactly the graph this feature avoids building; transformations belong to the type system through casts, metadata, and decorators.
+The typed overload takes no reviver. The ordinary two-argument overload continues to expose ordinary values and reviver context. The typed overload keeps its source associations private.
 
 ## Typed JSON Modules
 
@@ -159,7 +180,7 @@ Types with no natural JSON form, like `rational`, `complex`, and the SIMD types,
 
 A [composite](composites.md) is data on the wire and interning is not: it is an identity within one heap, not a serialization format. A record composite stringifies as a JSON object and a tuple composite as a JSON array, which needs no rule, since one is an object of own enumerable properties and the other is an array.
 
-The parse direction re-interns. `JSON.parse.<Composite.<T>>(text)` validates the document against `T` by the rules above and interns the result, so two parses of equal documents are the same object and "has this changed since the last poll" is `===`:
+A typed parse of `Composite.<T>` validates the document against `T` before interning. The key includes each stored type and its full payload. For a `uint64` member, `9007199254740993` and `90071992547409930e-1` denote the same integer and intern together. The adjacent integer `9007199254740992` stays distinct. Equal documents can therefore be compared with `===`.
 
 ```js
 interface ServerConfig { port: uint16; host: string; }
