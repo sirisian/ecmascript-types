@@ -91,7 +91,19 @@ cache.set(Composite.<CacheKey>({ id: 7, page: 2 }), results);
 cache.get(Composite.<CacheKey>({ id: 7, page: 2 })); // results
 ```
 
-In `const k: Composite.<CacheKey> = Composite({ id: 7, page: 2 })`, overload resolution can infer the shape from the expected return type. That context changes the types of the literals and therefore the identity of the key. Write the shape at the call or save the specialized constructor when key identity should be independent of context.
+A unique expected result can supply the shape before the call evaluates its source. The annotation in `const k: Composite.<CacheKey> = Composite({ id: 7, page: 2 })` and the key parameter of a typed map both supply `CacheKey`.
+
+```js
+interface CacheKey { id: uint64; page?: uint8 = 0; }
+type Key = Composite.<CacheKey>;
+const cache = new Map.<Key, string>();
+cache.set(Composite({ id: 9007199254740993 }), "hit");
+const key: Key | null = Composite({ id: 9007199254740993 });
+cache.get(Composite.<CacheKey>({ id: 9007199254740993, page: 0 })); // "hit"
+String(key?.id);                                                  // "9007199254740993"
+```
+
+A union supplies a shape only when all alternatives that could receive a composite agree on one applied construction, including defaults. Two widths, a competing unshaped alternative or an unresolved parameter position supply no choice. Write the shape at the call or save the specialized constructor to keep identity independent of the caller. [Contextual composite creation](contextual-composite-creation.md) covers the selection rule, stable aliases, evaluation order and the alternatives considered.
 
 A call without a type argument or a contextual shape has Static Type `Composite`. Its runtime type still records the concrete contents. A later check can establish that a stored `uint32` is a `uint32`. It cannot turn an existing Number field into one.
 
