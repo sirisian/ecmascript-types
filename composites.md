@@ -91,31 +91,40 @@ cache.set(Composite.<CacheKey>({ id: 7, page: 2 }), results);
 cache.get(Composite.<CacheKey>({ id: 7, page: 2 })); // results
 ```
 
-A contextual type flows into the call the same way - ```const k: Composite.<CacheKey> = Composite({ id: 7, page: 2 })``` types the literal fields through the signature ```Composite<T: type extends object>(source: T): Composite.<T>``` and overload resolution's return-type direction. The flip side of that convenience is that the *same source text* ```Composite({ id: 7, page: 2 })``` denotes different interned objects in different contexts, because the literals take different types. That is literal propagation behaving exactly as it does everywhere else in this proposal, but composites make it an identity question rather than a representation question, so it is called out here: **an unannotated ```Composite``` call in typed code produces ```number``` fields**, and code that means anything else should say so at the creation site.
+In `const k: Composite.<CacheKey> = Composite({ id: 7, page: 2 })`, overload resolution can infer the shape from the expected return type. That context changes the types of the literals and therefore the identity of the key. Write the shape at the call or save the specialized constructor when key identity should be independent of context.
+
+A call without a type argument or a contextual shape has Static Type `Composite`. Its runtime type still records the concrete contents. A later check can establish that a stored `uint32` is a `uint32`. It cannot turn an existing Number field into one.
 
 ## Typed Composites
 
-```Composite.<T>``` for an object type ```T``` is the type of composites whose fields are exactly ```T```'s members at ```T```'s types. It sits in the type grammar like any parameterized type - in annotations, unions, generic arguments, ```Map.<Composite.<K>, V>``` - and ```Composite``` unparameterized is the family's top, the type of every composite, which is what an untyped or heterogeneous creation infers to.
+`Composite.<T>` describes a frozen view. When `T` is an interface, use its applied structural form, including inherited members and specialized defaults. Read each field as readonly and each structural object, tuple or array position as a nested composite. A nominal member keeps its type. Write `p: Composite.<Point>` to ask for another interface as a frozen shape. The unparameterized `Composite` is the top type of the family.
+
+For an ordinary input, a named field supplies its type. Otherwise the first matching index signature supplies the type. The constructor rejects undeclared keys, checks required presence and converts supplied values. For example, `Composite.<{ [key: string]: uint64 }>({ x: 9007199254740993 })` preserves the last digit. A view of an existing value admits additional fields through width subtyping.
+
+The result must satisfy the requested type before the constructor returns. An ordinary object stored by identity contributes `any`. Use `p: any` to keep that identity, or `p: Composite.<Point>` to build a frozen child. A declaration of `p: Point` cannot give the mutable object a permanent `Point` contract. See [Interface shapes and frozen values](composite-interface-shapes.md) for the alternatives and their consequences.
 
 ```js
-interface IPoint { x: int32; y: int32; }
+interface PointInput { x: int32; y: int32; }
+interface IPoint { readonly x: int32; readonly y: int32; }
+const makePoint = Composite.<PointInput>;
 
-const p = Composite.<IPoint>({ x: 1, y: 2 }); // p: Composite.<IPoint>, fields are int32
-const q: IPoint = p;                          // fine: a composite satisfies the interface
-Reflect.typeOf(p);                            // Composite.<{ x: int32; y: int32 }>, interned
+const p = makePoint({ x: 1, y: 2 });
+const q: IPoint = p;                         // q === p
+// const bad: PointInput = p;                // would permit bad.x = 3
+Reflect.typeOf(p) === (type Composite.<IPoint>); // true for these exact fields
 p instanceof Composite;                       // true
 p instanceof Composite.<IPoint>;              // true, and narrows from Composite or any
 ```
 
 Static overlap follows these contracts, not the internal Type Record kind. `Composite` overlaps every shaped Composite; different shapes can overlap through width subtyping or omitted optional members. Known incompatible kinds, required members and admitted tuple lengths still prove disjointness. See [Composite overlap](composite-overlap.md) for the shared judgment, recursion rules and all considered directions.
 
-The pieces behind that example:
+The example relies on three rules.
 
-**Fields carry their types in the ordinary way.** A composite's properties are own data properties, and this proposal's property descriptors carry a ```type```; ```Object.getOwnPropertyDescriptor(p, 'x').type``` is ```int32```. Nothing composite-specific is added to reflection - ```Reflect.typeOf``` returns the interned structural type object, the same one ```Composite.<{ x: int32; y: int32 }>``` written in source denotes, so type-object identity works: two composites of the same shape have ```===``` runtime types.
+**The stored fields determine the runtime type.** `Reflect.typeOf(p.x) === (type int32)`. A shape with the same required fields and stored types denotes the same composite Type Object. A value with extra fields, or one built through an optional member with a default, can have a more specific runtime type. Two interface declarations keep their own identities even when their frozen shapes agree.
 
-**Interface satisfaction is a check, never a cast.** Elsewhere in this proposal, passing an object literal where an interface is expected casts it - attaches the interface's member types - and the interfaces section guarantees an object can't be mutated out of an implementation. A composite is frozen and *shared*: the same interned object may be in unrelated hands anywhere in the heap, so writing anything onto it at a check would be action at a distance. None is needed. Frozenness makes check-only sound - a frozen object trivially can't be modified out of an implementation - and a typed composite already carries exact field types, so checking ```Composite.<{ x: int32; y: int32 }>``` against ```IPoint``` is a subtype test on interned type objects, constant time. An *untyped* composite checked against ```IPoint``` fails on its ```number``` fields by the no-implicit-conversion rule, which is the boundary hazard above wearing its interface clothes; the fix is the same, type the creation.
+**An ordinary interface requires its declared permissions.** Both `PointInput` and `IPoint` describe the same construction shape. Only `IPoint` offers a compatible view of the result. A writable optional member would allow insertion even if the member was absent. Index signatures also permit new keys. Neither operation is available on a composite. The check compares the stored type with the requested contract. It can cache the answer for a pair of closed shapes without reading getters or marking a shared value. A narrower member type must already hold. Use `this is { readonly email: string }` to test a frozen field in a refinement.
 
-**An optional member's default is filled at creation, never at a check.** A default (```c?: uint8 = 0```) belongs to construction - it is written wherever a value is being built, which is an object literal checked against the interface, a ```:=``` fill, a typed parse, and ```Composite.<T>({...})```. For a composite the default is written before freezing, so it is part of the contents that intern, and the two spellings of one key stay together:
+**Defaults fill new values.** A missing optional member with a default receives the converted default before interning. Supplying the same value produces the same key.
 
 ```js
 interface CacheKey { id: uint32; page?: uint8 = 0; }
@@ -125,7 +134,7 @@ k.page;                                          // 0, filled at creation
 k === Composite.<CacheKey>({ id: 7, page: 0 });  // true, same contents
 ```
 
-Checking a composite that *already exists* writes nothing to it. An optional member is optional, so ```Composite({ (id: uint32): 7 })``` - built without the member and frozen before it ever met the interface - satisfies ```CacheKey``` with the member absent, reads ```undefined``` for ```page```, and answers false to ```'page' in c```. It is a different composite from ```k``` above, which is correct: they have different contents. These are one rule - a default fills a value under construction, a check tests a value that exists - and composites are where the difference stops being academic, because a frozen shared object is the case where filling at a check is not merely undesirable but impossible.
+Checking an existing composite preserves its identity and its set of keys. Given `const c = Composite({ (id: uint32): 7 })`, a dynamic check against `Composite.<CacheKey>` succeeds. Calling `Composite.<CacheKey>(c)` returns `c`, leaving `'page' in c` false and `c.page` undefined. The value differs from `k`. A frozen input with a mismatched numeric width fails the check, even at a constructor call. To build a new value with conversions or filled defaults, supply an ordinary source such as `{ id: c.id }`.
 
 **Value class instances convert in both directions.** ```Composite(v)``` on a value type class instance reads its public fields - own, enumerable, typed - and interns a composite of them. For the way back, this document extends the ```:=``` literal rule to composite sources: ```composite := Vector2``` fills the class layout directly and runs no constructor, the treatment [serialization](serialization.md) already gives parsed runtime data, and a frozen canonical composite is as good a source as the literal that made it. The bridge is two spellings, both explicit:
 
