@@ -53,6 +53,107 @@ Temporary state must be removed on rejection, exhaustion and host interruption.
 None of these compiler records are program references, and none extend
 reference liveness or grant a storage permission.
 
+## Completing the graph
+
+A recursive callable need never contain an object record. A signature alone
+can carry the whole cycle.
+
+```js
+type Visit<T: type> = { (Visit.<T>): T };
+type Read = Visit.<uint8>;
+type Other = (Other) => uint8;
+Read === Other; // true
+Reflect.getReflection(Read).signatures[0].parameters[0].type === Read; // true
+```
+
+Apply two tests to **each** cycle. It must pass through a position that
+breaks inline layout, and it must describe a member, element, tuple position
+or signature. The receiver, parameters and result of a call or construct
+signature break inline layout. A nullable union can break layout but
+selecting an alternative alone still tests the same input.
+
+| Declaration | Layout | What the cycle describes | Result |
+| --- | --- | --- | --- |
+| `type A = { next: A }` | Infinite inline | A property | Reject for layout |
+| `type A = A \| null` | Nullable | The same input again | Reject as unproductive |
+| `type A = ref A` | Indirect | No target contract beyond the wrapper | Reject as unproductive |
+| `type A = { next: A \| null }` | Nullable | A property | Accept |
+| `type A = [A, uint8] \| null` | Nullable | A tuple position | Accept |
+| `type A = [].<A>` | Dynamic | An element | Accept |
+| `type A = (A) => uint8` | Callable | A parameter | Accept |
+
+Canonicalize a completed graph by retaining each edge to the result for
+its input record. A reduction may change the kind at the end of that edge.
+For example, adding `| never` to a recursive call signature still gives
+the same callable. Flatten adjacent unions at one position, visiting each
+such union once. Crossing a property, element or signature starts a new
+position. In `type U = { x: U | null } | { y: U | null }` each property
+admits both objects and `null`. Neither property can borrow a partially
+filled list from the other.
+
+## Cyclic inputs
+
+```js
+type Link = { next: Link | null, value: string };
+const a: any = { next: null, value: "ok" };
+a.next = a;
+a is Link; // true
+a.value = 0;
+a is Link; // false
+```
+
+Membership assumes the **same object at the same structural type** only
+while checking that pair. The recursive `next` edge closes, then `value`
+must still pass. Check that object against a different target independently.
+A fresh `is` inside a getter also starts independently. Remove the assumption
+on return or failure. A receiving operation can still reuse its ordinary
+[structural observations](failed-membership-observations.md) of a property, including across a
+failed alternative. A successful edge alone supplies no completed admission,
+write permission, proof of reference liveness or exemption from a refinement.
+
+An input that already satisfies a recursive contract keeps the ordinary
+identity and storage rules. If a nested conversion needs the same unfinished
+conversion of that object to that target in the same mode, the attempt
+throws `TypeError`. A checked conversion and `:=` have separate rules.
+Another union arm may still succeed. Earlier effects keep their ordinary
+order. In particular, a caller who needs numeric conversion around a cycle
+can prepare the typed leaves before linking the objects. There is no
+promise of a graph-wide rewrite or rollback.
+
+### Alternatives for completed graphs
+
+These choices build on the [formation rules](#directions-considered).
+[Rust's recursive type rule](https://doc.rust-lang.org/reference/types.html#recursive-types)
+requires finite size and a nominal participant. Its indirection test is a
+useful layout analogy. This proposal also exposes transparent structural
+aliases through runtime identity and reflection. [TypeScript's deferred
+resolution](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-7.html#more-recursive-type-aliases)
+covers static aliases without that runtime obligation.
+
+| Direction | Ergonomics and tooling | Prior art | Real-engine cost | Correctness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Special-case objects and call signatures | A wrapper or an array changes which equivalent declaration an editor accepts. | Rust's nominal boundary has no equivalent in this choice of record kinds. | Several special paths, no instance shape benefit. | Misses cycles through tuples, arrays or reductions. | Reject because acceptance depends on lowering. |
+| Track every input record while canonicalizing | Completion can show the same recursive signature for either spelling. | Extends TypeScript's deferred resolution to a runtime graph. Rust also separates a signature from its payload layout. | A temporary graph table during type construction. Interned identities remain suitable for inline caches. | Keeps every edge, including a result whose kind changes. | Choose for all kinds. |
+| Treat indirection alone as sufficient | `U \| null` looks useful, but following `U` reveals no members. | Rust also rejects an alias-only reference cycle. | Membership may revisit the same subject without progress. | Accepting the repeated subject can prove any input. | Reject because the recursive alternative has no independent test. |
+| Erase a recursive alternative to its remaining arms | The author sees `null` for an apparent recursive contract. | Neither Rust's nominal rule nor TypeScript's delayed resolution specifies this reduction. | Cheap for a union alone. Mixed intersections, refinements and hooks need additional rules. | Silently changes which contracts and obligations survive. | Reject because normalization would decide validity. |
+| Require both indirection and a descriptive position | The editor can point to the declaration and suggest a member or a signature. | Retains Rust's finite-layout requirement and permits structural recursion. | Test paths during formation, with no value shape change. | Transparent wrappers cannot establish a target. Independent bad cycles still fail. | Choose before interning. |
+
+### Alternatives for cyclic inputs
+
+[Rust's reference cycles](https://doc.rust-lang.org/book/ch15-06-reference-cycles.html)
+show why a cyclic value and an infinite inline layout are separate questions.
+Rust checks the node types statically. Here a getter can run during a check,
+and a converted member can have a different identity from its input.
+
+| Direction | Ergonomics and tooling | Prior art | Real-engine cost | Correctness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Refuse every repeated input | A linked structure that satisfies the displayed contract fails after linking. | Rust permits cycles through shared owners. A tree serializer has different requirements. | A path of object identities is cheap. | Rejects matching values and, with a global set, shared subgraphs. | Reject because graph topology would add an unwritten condition. |
+| Remember successful objects or assume by object alone | A changed leaf or a different target can wrongly pass despite what completion shows. | A Rust typed owner already fixes a target. An untyped JS object does not. | Persistent caches require invalidation on writes and traps. | Can bypass predicates and later storage checks. | Reject as unsound. |
+| Assume only an active object and type pair | Valid cycles pass. Wrong leaves fail at their own positions. | Extends this proposal's coinductive type comparison to input checks. Rust has no dynamic counterpart. | Temporary path entries can use interned type keys. No object marking or shape transition. | Preserves other positions, failed-arm cleanup and independent reentry. | Choose for membership only. |
+| Retry a pending conversion or return its input | Either an overflow or a value that lacks its promised representation. | Rust's typed owners do not expose a partly converted target. | Unbounded work or an unsafe shortcut. | No completed result, especially for a copy. | Reject both behaviors. |
+| Allocate and connect a graph of pending results | Convenient for copying cycles, but callers cannot predict alias identity or setter order. | Rust provides [an explicit cyclic constructor](https://doc.rust-lang.org/std/rc/struct.Rc.html#method.new_cyclic). | Staging and identity tables for objects, copies and affected stores. | Publishing unfinished results can expose invalid storage to hooks. | Reject implicit graph construction. It needs a separate construction contract. |
+| Fail only a repeated pending conversion | A wrong guess costs one failed attempt. Callers can preconvert leaves or use another union arm. | Compatible with Rust's distinction between existing storage and constructing a value. | Scoped object, target and mode entries. No result shells or receiver shape changes. | No invented result, retained effects follow existing order, completed cycles still pass membership. | Choose for checked and explicit conversions. |
+
 ## Directions considered
 
 | Direction | Ergonomics | Prior art | Real-engine performance | Correctness | Other / decision |
