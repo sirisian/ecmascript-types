@@ -37,6 +37,46 @@ The type of `a` offers readonly `id` and `page` in completion. A tool can show t
 | Top `Composite`, `any` or no context | No choice | Numeric fields without their own context use Number. |
 | Two unselected parameter contracts | No choice | An argument's field names cannot decide the surrounding call. |
 
+## Which overload can supply the shape?
+
+```js
+type Small = Composite.<{ x: uint8 }>;
+type Wide = Composite.<{ x: uint16 }>;
+
+function read(k: Small, tag: string) { return String(k.x); }
+function read(k: Wide, tag: boolean) { return String(k.x); }
+
+read(Composite({ x: 300 }), "ok");       // "44"
+read(tag: true, k: Composite({ x: 300 })); // "300"
+```
+
+The tag rules out one declaration before the key's width is known. An editor can show the surviving parameter and complete `x` at that width, even when the tag appears later in the source. Changing the second tag declaration to `string` leaves both widths possible. The first call then fails. Write `Composite.<{ x: uint8 }>` to choose the small key. Adding a broad fallback that accepts the ordinary key can instead make the unannotated call succeed with a Number field.
+
+1. Set aside the shapes of **all** fresh bare creations in argument result positions. A known intrinsic produces a composite by value. Keep a possibly replaced callee's result open. Stored keys, explicit applications and independent branches keep their types.
+2. Use ordinary argument placement and declared result compatibility to eliminate impossible signatures. Count, names, default availability, reference mode and invariant location types can matter. Keep every possible conversion, uncertain input, generic binding and applicable fallback. A literal that cannot enter a numeric domain can eliminate it. A better numeric rank cannot. A body-inferred return supplies no evidence.
+3. Require one remaining declaration and a determined by-value destination for the creation. Project the effective tuple position or homogeneous rest element where known. Apply the shape rule above. An enclosing activation can supply a type argument. The call cannot infer a type argument from the shape it is about to supply.
+4. When the complete call is known, check the proposed contexts against the original group and require the same winner. Discard all tentative results on failure and check the ordinary call. When dispatch still depends on runtime values, keep only established construction contexts. The call still has to succeed with its actual arguments.
+
+A copied field reads a live reference when the expression runs. A reference passed to another parameter is still checked at its own boundary, even when an intervening argument invalidates it. Establishing a context never evaluates a getter, predicate, default, constructor or iterator.
+
+| Direction | Ergonomics and wrong guesses | Prior art and limits | Production engine | Correctness and reference liveness | Other effects and decision |
+|---|---|---|---|---|---|
+| Always require an application in overloads | Moving a call into a group loses completion even with a unique tag. | Rust permits explicit type arguments to `collect` and also uses a known result. | One fixed shape and no extra checking pass. | Preserves identity and read order. | Reject as a general rule. Keep explicit application as the escape hatch. |
+| Pick the first candidate or rank the other arguments | Completion can change on reordering or adding a worse match. A guess may silently wrap a field. | C# compares applicable members. Rust has no ordinary overload list of this kind. | Cheap metadata lookup, unstable key shapes after reordering. | Partial ranks can disagree with complete placement, including reference modes. | Reject both shortcuts. A weaker candidate may still accept the ordinary key. |
+| Construct and compare a key for each candidate | Multiple plausible results leave the programmer guessing which one escaped. | Rust inference and C# applicability checks do not execute the argument per candidate. | Repeats conversion, registry work and shape transitions. | Repeated reads, effects or invalidations can change the result. | Reject. Even pure hypothetical shapes would let a declaration supply its own evidence. |
+| Share a shape among unresolved declarations | More completion when types look identical, but a new arm may change defaults or placement. | Rust can constrain a shared inference variable. These declarations have independent parameter maps. | Requires comparing every surviving placement, mode and closed shape. | Equal field lists alone prove neither a common construction nor a common read point. | Reject for ordinary overloads. Keep separate rules for an already established abstract API. |
+| Prove a unique declaration, then check the complete call | A tag, name or count can restore precise completion. Competing widths need an explicit choice. | C# parameter correspondence and Rust result inference each cover part of the judgment. Neither models interning here. | Reuse the placement check and guard a single construction shape at the call site. No per-candidate runtime allocation. | Preserves identity, evaluation order and deferred reference checks. | **Adopt.** Ordinary resolution retains the final choice. |
+
+### What can a spread establish?
+
+`read(Composite({ x: 300 }), ...["ok"])` has no established tag. The array's iterator can yield a Boolean. An immutable `Composite.<[string]>` sequence can establish the string position. In `read(...[Composite({ x: 300 })], tag: "ok")` the final written tag supplies the evidence. The fresh element can receive the small shape, and the iterator still controls which value reaches the call. A later named spread can replace an earlier tag. Every written initializer still runs once.
+
+| Direction | Ergonomics and wrong guesses | Prior art and limits | Production engine | Correctness and reference liveness | Other effects and decision |
+|---|---|---|---|---|---|
+| Trust mutable storage and literal properties | Attractive completion until a hook changes the kind, count or values of contributions. | A Rust array has a fixed extent. A JavaScript iterator can be replaced and an object can spread positionally. | Would need prototype and iterator guards before earlier arguments run. | A premature lookup can change effects and reference validity. | Reject. The source layout cannot select an overload. |
+| Remove all contexts around spreads | Adding an unrelated spread needlessly loses a known width. | Rust can use a known item type independently of an iterator's length. | Simple, but discards a stable construction site. | Safe yet loses existing fresh-source correspondence. | Reject. A later fixed tag can still be decisive. |
+| Separate established contributions from potential source positions | Completion follows immutable positions and independent written inputs. Uncertain tags require an application. | Rust separates iteration from construction. JavaScript additionally supports named overwrites and dynamic hooks. | Keep the construction shape independent of the iterator's inline cache. | No early reads. Actual routing, argument admission and liveness still apply. | **Adopt.** A written positional must fit somewhere even if names can move its destination. |
+
 ## What runs
 
 Evaluate the callee once. Only the actual intrinsic uses the inferred construction context. A replacement receives its ordinary arguments. If an argument later replaces the global function, the call already holds the original. This is also the point at which an engine can guard a specialized call site.
@@ -86,5 +126,6 @@ Apply [typed construction](composites.md#typed-composites) to the resulting sour
 
 ## Prior art
 
+- [C# overload resolution](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/expressions#1264-overload-resolution) separates parameter correspondence and applicability from comparing the better member. The composite creation judgment uses only independent exclusions before checking the complete call.
 - [Rust `Iterator::collect`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.collect) demonstrates inference from an expected collection type and explicit type arguments when needed. It creates a new collection. It provides no model for changing an existing frozen key.
 - [TypeScript contextual typing](https://www.typescriptlang.org/docs/handbook/type-inference.html#contextual-typing) illustrates how the position supplies information to an expression. Here the effect is observable in arithmetic, reflection and equality.

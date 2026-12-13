@@ -2897,6 +2897,8 @@ See the [decorators](decorators.md) extension's function reflection for how a na
 
 #### Overload Resolution
 
+A [fresh Composite argument](contextual-composite-creation.md#which-overload-can-supply-the-shape) can receive a shape when independent information leaves one possible declaration and determines the argument's destination. For example, a string tag can rule out a Boolean overload before a key is built. A better rank alone supplies no construction context. Check the complete call against the whole group.
+
 A call selects its signature as follows:
 
 1. Collect every declared signature for the name.
@@ -4610,6 +4612,8 @@ describe(new Pair()); // "3/2/9"
 ```
 
 The inherited Boolean overload still handles two Booleans. A later subclass that provides a matching two-argument implementation gets the ordinary call. When ordinary dispatch finds no match, a shorter body can receive the call if it implements this abstract declaration and the supplied values satisfy the full contract. Equally long implementations compete over their declared parameters. An unresolved choice between different lengths is ambiguous. The body receives the original receiver and every argument in parameter order. A concrete default still applies to an explicit `undefined` that the abstract parameter accepts. Starting a `super` lookup above the shorter body cannot reach it.
+
+When an argument forces runtime selection through an abstract API, the checked signatures still refer to the classes of their own lexical activation. Two calls to a factory can create different classes from the same declaration. Passing an instance from the second call cannot change the contract captured by the first. A fresh numeric argument retains its exact digits at its receiving type, including a numeric alternative in a union.
 
 A concrete receiver can use both its implementation's own parameter names and an inherited abstract call shape. When both declarations accept a call, its implementing concrete declaration governs. Through the abstract type, the abstract API governs. A bare optional at the end stays absent whether the call names another argument or passes it by position. A later argument or declared default can require an interior `undefined` placeholder.
 
