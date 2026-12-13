@@ -2899,6 +2899,8 @@ See the [decorators](decorators.md) extension's function reflection for how a na
 
 A [fresh Composite argument](contextual-composite-creation.md#which-overload-can-supply-the-shape) can receive a shape when independent information leaves one possible declaration and determines the argument's destination. For example, a string tag can rule out a Boolean overload before a key is built. A better rank alone supplies no construction context. Check the complete call against the whole group.
 
+A [generic overload with dependent inputs](dependent-overload-inputs.md) can use the type of another argument to determine that shape. In `f<T: type>(key: Composite.<{ x: T }>, tag: T)`, an established `uint8` tag supplies `T` before checking the key. An explicit `f.<uint8>` supplies it directly. Use the same binding to check the selected result and run the body.
+
 A call selects its signature as follows:
 
 1. Collect every declared signature for the name.
