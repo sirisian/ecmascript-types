@@ -154,17 +154,19 @@ The empty union is admitted as a type object: `Reflect.makeType({ kind: 'union',
 
 **When.** A builder call in type position evaluates at specialization, when every type and value generic parameter it reads is bound — the existing compile-time type expression rule, restated to include *type* generic parameters explicitly (today's text names value generics; type parameters are already type objects at specialization, so this is clarification, not change). At module top level, where there are no unbound parameters, calls evaluate during compilation of the module, before any of its code runs.
 
-**Memoization by interning.** A call is keyed by (function identity, argument tuple) with type arguments compared by `===` (interned) and primitive value arguments by SameValue — the identical key rule value generics already use. Compound constant arguments need one extra rule: `pick(User, ['id', 'name'])` passes an array whose *reference* differs at every occurrence, so compound compile-time constants canonicalize into the key by structural value — precisely the value semantics the [composites](README.md#composites) extension gives tuples and records, and consistent with generics rejecting reference-identity arguments. (Callers who prefer already-interned arguments can pass a union of literals instead; the kit's overloads in §4.2 accept both.) Each distinct key evaluates once per program; every subsequent occurrence, in any module, yields the same interned type object. Consequently `partial(User) === partial(User)` everywhere, and an unevaluated application inside a generic declaration (`partial(T)` with `T` unbound) is itself carried as an interned deferred application with that same identity rule, which is what makes P1-style deferral coherent: two mentions of `partial(T)` in one generic body are the same type even before anyone knows what `T` is.
+**Application identity.** Track the selected function and its captures, the effective receiver, its generic bindings, the result mode and the full argument list. Compare Type Objects by identity and primitive values with SameValue. Snapshot compound constants structurally on entry. For example, two fresh `['id', 'name']` arrays identify the same input. A call over an unbound `T` remains a deferred application tied to the declaration of `T`.
 
-**Recursion and knot-tying (in-flight fixpoint).** When `f(args)` re-enters a call with an identical key, the inner call supplies a placeholder for the pending result. Resolve the placeholder to the completed graph when the outer call returns. Every cycle formed by replacement must satisfy both alias requirements. Returning the placeholder alone gives no type, and an independent inline cycle still requires infinite storage. Either error throws `TypeError`. A computation that keeps producing new keys, such as `paths` on a cyclic type, remains subject to the evaluation budget. See the `deepPartial` walkthrough in §4.6.
+**Reusing a result.** Interning gives equivalent completed types their identity. Reusing the work of a call also requires the same retained functions, declaration inputs and checking context and must charge the same logical cost. A builder allocating a fresh predicate on each call can produce different types from the same arguments. See [predicate-bearing results](#predicate-bearing-builder-results).
 
-**Purity and determinism.** Builders are compile-time evaluable functions, so the static discipline applies: they read only parameters, constants, and other evaluable functions. *Local* mutation (a `Set` of seen keys, an accumulator array) is fine; *shared* module-level mutable state is not evaluable and is rejected statically — which also disposes of the tempting-but-wrong pattern of a hand-rolled module-level memo cache, since the engine's interning memoization (above) is the supported mechanism and is observably equivalent. Evaluability rules out `Date.now`, `Math.random`, I/O, and ambient reads by construction, so builds are deterministic and the "sandbox" is a property of what the code can name rather than a wall around what it does.
+**Recursive calls.** During type evaluation, a repeat of an active builder application supplies a private edge to the result under construction. This works through ordinary helpers and callbacks. The edge can pass through a `type` parameter or a local array to `Reflect.makeType`. Inspecting the unfinished type, using its layout or returning only its own edge fails. The completed graph must [describe a structure and break inline storage on every cycle](recursive-alias-formation.md#completing-the-graph). A helper's result predicate runs against its own completed type. See [recursive builders](recursive-builders.md) for the rules, rejected alternatives and tests.
 
-**Budget.** Evaluation carries a fuel budget (spec'd default, host-overridable) covering steps and constructed-type count per top-level type-position evaluation. Exhaustion is a compile-time `TypeError` naming the outermost call and the deepest frames — the moral equivalent of TypeScript's instantiation-depth diagnostic, with a real stack attached.
+**Purity and determinism.** Builders may use parameters, constants, other evaluable functions and local mutation such as a `Set` of seen keys. The evaluability discipline excludes a shared mutable cache, `Date.now`, `Math.random`, I/O and ambient reads. A build must preserve the observable identity of captured predicates even when the evaluator caches results.
+
+**Budget.** Steps and type-construction requests share the enclosing evaluation's allowance. A host nesting limit counts ordinary helper calls and callbacks too. Changing keys can terminate normally or exhaust that allowance. A repeated key that describes an invalid graph fails formation. If a limit has already been exceeded, exhaustion takes precedence and evaluated code cannot catch it.
 
 **Errors.** A builder may `throw` (typically `TypeError`) and the thrown message becomes the compile-time diagnostic, prefixed with the originating type-position expression per the existing diagnostics rule. This is worth pausing on: TypeScript library authors resort to elaborate tricks to make misuse produce a readable error; a builder writes `throw new TypeError(`pick: ${String(T)} has no property '${key}'`)` and is done.
 
-**Dual use.** A builder is an ordinary function. Called at runtime with runtime type objects (from `Reflect.typeOf` or values of type `type`), it does exactly the same thing and returns the same interned objects. Type-level code therefore gets unit tests in a normal test runner, `console.log`-style debugging in a scratch script, coverage, and profiling — none of which TypeScript's type language has ever had. This is not a side benefit; it is a structural consequence of the type language being *the* language.
+**Dual use.** At runtime, ordinary calls use JavaScript call semantics. A recursive transformation can serve both callers by entering type evaluation explicitly. The kit's `deepPartial` calls its recursive worker with `return type partialTree(T)`. This gives an ordinary call with a runtime Type Object the same graph construction as a type annotation. A return annotation alone does not change ordinary recursion outside type evaluation.
 
 ### 3.5 Where builder calls may appear
 
@@ -789,15 +791,19 @@ type DeepPartial<T> = T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } 
 ```js
 // Builder
 export function deepPartial(T: type): type {
+  return type partialTree(T);
+}
+
+function partialTree(T: type): type {
   const node = reflect(T);
   switch (node.kind) {
     case 'object':
       return objectOf(
-        node.properties.map(p => ({ ...p, optional: true, type: deepPartial(p.type) })),
-        node.indexSignatures.map(s => ({ ...s, value: deepPartial(s.value) })));
-    case 'array': return arrayOf(deepPartial(node.element), node.extent);
-    case 'tuple': return Reflect.makeType({ ...node, elements: node.elements.map(e => ({ ...e, type: deepPartial(e.type) })) });
-    case 'union': return union(node.members.map(deepPartial));
+        node.properties.map(p => ({ ...p, optional: true, type: partialTree(p.type) })),
+        node.indexSignatures.map(s => ({ ...s, value: partialTree(s.value) })));
+    case 'array': return arrayOf(partialTree(node.element), node.extent);
+    case 'tuple': return Reflect.makeType({ ...node, elements: node.elements.map(e => ({ ...e, type: partialTree(e.type) })) });
+    case 'union': return union(node.members.map(member => partialTree(member)));
     default:      return T; // primitives, literals, functions, classes, enums pass through
   }
 }
@@ -810,7 +816,15 @@ type Category = { name: string, parent: Category | null };
 type Draft = deepPartial(Category);
 ```
 
-Evaluation, step by step under §3.4: `deepPartial(Category)` begins and its key is marked in-flight. Walking `parent`'s type `Category | null` distributes into `deepPartial(Category)` — the identical key — which returns a placeholder instead of recursing. The outer call finishes building `{ name?: string, parent?: ⟨placeholder⟩ | null }`, the placeholder is resolved to the canonicalized result, and the outcome is precisely the type that `type Draft = { name?: string, parent?: Draft | null }` declares by hand: a legal cycle through a nullable-union reference position, interned by the same named-back-edge canonicalization. TypeScript, for comparison, handles this by lazily deferring instantiation — and when a recursive type manages to defeat that laziness, answers with its depth-limit error. Both systems lean on a fixpoint; this one is specified rather than emergent. The switch itself is `traverse(T, { property: p => ({ ...p, optional: true }) })` once §4.9's traversal driver exists; it stays spelled out here because this walkthrough steps through the recursion, and the recursion is what the fixpoint machinery sees.
+The first `partialTree(Category)` starts building an object. The worker maps over the two alternatives of `parent`. Its unary callback passes just the member, so the call for `Category` repeats the active key. The call for `null` returns `null`. The union and property carry the edge until the object is ready. The `parent` property supplies structure and the nullable union breaks inline storage. The resulting Type Object is identical to the handwritten alias.
+
+```js
+type Written = { name?: string, parent?: Written | null };
+Draft === Written;                     // true
+deepPartial(Category) === Draft;       // true at runtime too
+const parent = reflect(Draft).properties.find(p => p.name === 'parent');
+reflect(parent.type).members.includes(Draft); // true
+```
 
 **`Paths` — recursion that grows.** Dot-notation key paths, a staple of typed `get(obj, 'a.b.c')` APIs:
 
@@ -836,7 +850,7 @@ export function paths(T: type): type {
 function getPath<T: type, P: paths(T)>(o: T, path: P): any { ... } // P checked against the computed union
 ```
 
-On a *cyclic* type the path set is genuinely infinite; the keys never repeat (each call receives a different property type as it descends), so the fixpoint never fires and the budget (§3.4) terminates evaluation with a diagnostic naming `paths` and the offending cycle. TypeScript fails the same input with its depth error. Neither system can enumerate an infinite union; the difference is that the builder's failure message can say so in the author's words — `paths` can trivially carry a `seen: Set.<type>` parameter and `throw new TypeError('paths: T is recursive; path strings are unbounded')`, an option the TypeScript version does not have.
+This implementation stops at every non-object kind, including unions and arrays. For `Category` above it lists `name` and `parent` and stops. A traversal that follows a cycle with the same arguments and then calls `literalValues` on the unfinished result fails at that read. A traversal that also passes a growing path prefix keeps creating new keys and can exhaust the budget. Authors can explicitly track the active path and reject an unbounded enumeration with a diagnostic specific to `paths`.
 
 **`JSON`** requires no builder in either system — it is a plain recursive alias, and the proposal's version was already writable: `type Json = null | boolean | float64 | string | [].<Json> | { [key: string]: Json }`.
 
@@ -1271,9 +1285,9 @@ The clean resolution to §5.6 was to stop treating it as open, and that is what 
 
 ### 6.7 Budgets — one hard rule
 
-This subsection is a correction, because the tempting design is wrong. Making budget exhaustion *catchable inside evaluation* — `try { return paths(T) } catch (e) { return string }` — would make a program's **types depend on host fuel settings**: the same source elaborates differently on a large-budget CI box and a small-budget laptop, and the memoization table happily caches whichever answer was computed first. That is nondeterminism smuggled in through the error channel, and it breaks the property every other mechanism in this section was shaped to preserve. The rule, stated once: **fuel decides whether compilation fails, never what it produces.** Budget exhaustion is uncatchable from evaluated code and surfaces as an attributed diagnostic. Graceful degradation is still fully available — it just has to be *deterministic*, which means explicit and structural: builders take spec'd-value caps (`paths(T, { maxDepth: 4 })` computes the identical type on every host), carry visited-sets for cycle policy (§4.6 showed `paths` throwing an authored error on recursive input), or expose a `*Bounded` kit variant. Same ergonomics, no observable fuel.
+This subsection is a correction, because the tempting design is wrong. Making budget exhaustion *catchable inside evaluation* — `try { return paths(T) } catch (e) { return string }` — would make a program's **types depend on host fuel settings**: the same source elaborates differently on a large-budget CI box and a small-budget laptop, and the memoization table happily caches whichever answer was computed first. That is nondeterminism smuggled in through the error channel, and it breaks the property every other mechanism in this section was shaped to preserve. The rule, stated once: **fuel decides whether compilation fails, never what it produces.** Budget exhaustion is uncatchable from evaluated code and surfaces as an attributed diagnostic. A builder can instead take an explicit depth bound, track the active path to report an application-specific cycle error, or offer a bounded variant. Each choice depends only on the program's inputs. The simple `paths` in §4.6 stops at unions and arrays.
 
-Interactive tooling gets one further allowance, scoped so it cannot leak into semantics: **cancellation, never truncation**. Because builders are pure and memoized, an evaluator can checkpoint at memo boundaries, yield, resume, or abandon an in-flight evaluation at will — an editor keystroke never has to wait out `paths(T)`. What a language server does with an abandoned evaluation is display-side only: hover falls back to the unexpanded application form (`partial(User)`, which is already the specified display alongside its expansion), completion omits members not yet computed, and the request re-runs against the memo table a moment later. What it may not do is feed a partial result back into checking, or report diagnostics the build would not report. The editor is permitted to be *behind* the build, never *different from* it.
+Interactive tooling gets one further allowance, scoped so it cannot leak into semantics: **cancellation, never truncation**. An evaluator can checkpoint at a reusable result, yield, resume, or abandon an in-flight evaluation at will — an editor keystroke never has to wait out `paths(T)`. What a language server does with an abandoned evaluation is display-side only: hover falls back to the unexpanded application form (`partial(User)`, which is already the specified display alongside its expansion), completion omits members not yet computed, and the request re-runs against the memo table a moment later. What it may not do is feed a partial result back into checking, or report diagnostics the build would not report. The editor is permitted to be *behind* the build, never *different from* it.
 
 ### 6.8 Distribution — the expansion artifact
 
@@ -1293,7 +1307,7 @@ That union is what decided the channel's shape, in a direction this section orig
 
 ## 7. The recommendations, and where each landed
 
-The twenty-two recommendations this document made have been worked through, and every one is specified. Implementation status is the engine262 extension's, and is named only where it differs: **R8**, **R18**, and **R20** are specified and deliberately unimplemented; **R10** and **R11** are work outside the language and are not done; **R12** lives in the comparison issue rather than in any of these repositories. **R22** changed shape under review, and the change is recorded with it.
+The twenty-two recommendations this document made have been worked through, and every one is specified. Implementation status is the engine262 extension's, and is named only where it differs: **R4** records the covered cases and remaining limits. **R8**, **R18**, and **R20** are specified and deliberately unimplemented; **R10** and **R11** are work outside the language and are not done; **R12** lives in the comparison issue rather than in any of these repositories. **R22** changed shape under review, and the change is recorded with it.
 
 **R1 — `Reflect.makeType` and the completed node model.** Specified and implemented ([#sec-reflect-maketype](https://sirisian.github.io/proposal-runtime-types/#sec-reflect-maketype), [#table-reflection-nodes](https://sirisian.github.io/proposal-runtime-types/#table-reflection-nodes)). The round-trip law is an *identity* and not an equivalence, which is a stronger claim than it looks: a node's payload is rebuilt to its full depth, so a record nested inside a `parameterized` node's metadata comes back a record rather than staying the object the node carried it in. A reconstruction that stops short produces a type answering correctly to every question except `===` — same kind, same base, same field values, stable under further round trips — which is why a conformance suite that compares shape does not test this and why a kit author rebuilding a metadata-carrying type must compare with `===`. Canonicalization catches invalidity with the message the equivalent declaration would produce, with one deliberate asymmetry: a *written* intersection of disjoint members is a type error, and a *constructed* one is `never`, because a computation over members the caller did not enumerate must be able to reach the empty type. Type objects carry a canonical `toString`.
 
@@ -1301,7 +1315,7 @@ The twenty-two recommendations this document made have been worked through, and 
 
 **R3 — `never`.** Specified and implemented ([#sec-never-type](https://sirisian.github.io/proposal-runtime-types/#sec-never-type)). The empty union, named by the `type` operator like every other type name, writable in annotations, with the standard algebra. `switch` exhaustiveness remains reserved to enums and sealed classes.
 
-**R4 — Builder evaluation semantics.** Specified and implemented ([#sec-evaluatebuildercall](https://sirisian.github.io/proposal-runtime-types/#sec-evaluatebuildercall), [#sec-deferred-applications](https://sirisian.github.io/proposal-runtime-types/#sec-deferred-applications), [#sec-evaluation-budget](https://sirisian.github.io/proposal-runtime-types/#sec-evaluation-budget)): evaluation at specialization, memoization keyed on function identity and interned or SameValue arguments, deferred applications carried as interned types, the in-flight fixpoint, and thrown exceptions surfacing as diagnostics prefixed by the originating expression. Budget exhaustion is uncatchable from evaluated code, and the magnitudes §8 left open are fixed as floors a host meets or exceeds: ten million evaluation steps and one million constructed type records per top-level evaluation, ten thousand automaton states for R18's decision procedure, and sixty-four specializations for an R14 trial.
+**R4 — Builder evaluation semantics.** [EvaluateBuilderCall](https://sirisian.github.io/proposal-runtime-types/#sec-evaluatebuildercall) and the [accounting rules](https://sirisian.github.io/proposal-runtime-types/#sec-type-evaluation-accounting) distinguish active recursion, deferred applications and reusable results. Engine262 exercises recursive graph construction, closure identity, helper contracts, the shipped `deepPartial` and resource diagnostics. The [implementation notes](recursive-builders.md#implementation-and-verification) delimit that coverage. Interning a completed graph alone gives no evidence of reusable computation.
 
 **R5 — Computed constraints, and literal inference through them.** Specified and implemented ([#sec-computed-constraints](https://sirisian.github.io/proposal-runtime-types/#sec-computed-constraints)).
 

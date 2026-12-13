@@ -572,15 +572,19 @@ type DeepReadonly<T> = {
 ```js
 // Builder
 function deepReadonly(T: type): type {
+  return type readonlyTree(T);
+}
+
+function readonlyTree(T: type): type {
   const node = reflect(T);
   switch (node.kind) {
     case 'object':
       return objectOf(
-        node.properties.map(p => ({ ...p, readonly: true, type: deepReadonly(p.type) })),
-        node.indexSignatures.map(s => ({ ...s, value: deepReadonly(s.value) })));
-    case 'array': return arrayOf(deepReadonly(node.element), node.extent);
-    case 'tuple': return Reflect.makeType({ ...node, elements: node.elements.map(e => ({ ...e, type: deepReadonly(e.type) })) });
-    case 'union': return union(node.arms.map(deepReadonly));
+        node.properties.map(p => ({ ...p, readonly: true, type: readonlyTree(p.type) })),
+        node.indexSignatures.map(s => ({ ...s, value: readonlyTree(s.value) })));
+    case 'array': return arrayOf(readonlyTree(node.element), node.extent);
+    case 'tuple': return Reflect.makeType({ ...node, elements: node.elements.map(e => ({ ...e, type: readonlyTree(e.type) })) });
+    case 'union': return union(node.members.map(member => readonlyTree(member)));
     default:      return T;   // primitives, literals, functions, classes, enums, parameterized
   }
 }
@@ -601,7 +605,14 @@ std.traverse(X, { property: p => ({ ...p, readonly: true }) }) === deepReadonly(
 
 The TypeScript answer stops at a function property (`a: () => 22`) by saying so twice: `T[k] extends Record<any, any>` is how the language asks whether something is an object, a question it has no word for, and `T[k] extends Function` walks that back for the callables the first test also catches. The builder's `switch` states its domain, and the `default` arm is the base case that a reader can check against the list of type kinds.
 
-The recursion into cycles needs no code in either solution, but for different reasons: TypeScript defers instantiation lazily and hits its depth limit when that fails, while the builder's in-flight fixpoint ties the knot, so `deepReadonly` on a self-referential type terminates with the cyclic type rather than an error. See the note on readonly arrays for where this solution genuinely diverges.
+The wrapper enters [type evaluation](../recursive-builders.md) for both uses of `deepReadonly`. The worker visits a nullable parent once and can put an edge to the result into the union. A bare recursive call would supply no structure. See the note on readonly arrays for a separate difference from the TypeScript version.
+
+```js
+type Category = { name: string, parent: Category | null };
+type View = deepReadonly(Category);
+type Written = { readonly name: string, readonly parent: Written | null };
+View === Written && deepReadonly(Category) === View; // true
+```
 
 ## 10 · Tuple to Union
 
