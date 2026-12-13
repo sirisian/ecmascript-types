@@ -73,6 +73,8 @@ An expression named `eval` may be a direct invocation of the intrinsic even when
 
 Creating a function does not execute its body. Its eventual entry cannot inherit a mutable global snapshot from the point where its declaration happened to appear. Parameter defaults precede the body and keep their separate environment. Parameter values, especially mapped `arguments` aliases in sloppy code, do not receive the simple local-storage origin proof. Strict and sloppy controls retain their ordinary argument behavior.
 
+A generic alias captures its declaration environment without evaluating its body. Matching an argument to a higher-kinded parameter binds that declaration, including through a saved constructor. A property read, such as `Proxy.revocable`, can preserve a constructor fact through evaluation of the next argument when the original data descriptor is established. A getter can withdraw it before that argument runs. See [ordered identity evidence](fresh-identity.md#which-class-or-declaration-does-an-expression-denote).
+
 The class's inner self binding is separate from its mutable outer binding, and its heritage self-name remains in TDZ. Deferred instance initializers and methods are not static initialization. A source node alone never substitutes for an evaluated activation's family identity.
 
 ### Exact facts have observable diagnostic consequences

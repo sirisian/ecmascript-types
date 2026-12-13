@@ -4432,6 +4432,8 @@ class A {
 
 The strict equality operators ```===``` and ```!==``` are not overloadable and always retain their identity semantics. What identity means follows from the type. A reference type's identity is the reference, so two distinct objects are never ```===```. A value type's identity is its value, as it already is for ```uint8``` and ```string```, so two value type class instances are ```===``` exactly when their fields are, compared field by field as the keyed collections section describes.
 
+An impossible strict-equality guard requires evidence about the two captured values. In `saved === new Ticket()` an established ordinary constructor returning its new receiver cannot return the object already read. In `new Ticket() === saved`, the constructor could have assigned `this` to `saved`. A value class can compare equal in either order. The [identity and evaluation order rules](fresh-identity.md) also govern switch labels and surviving WeakMap entries.
+
 ```js
 value class Vector2 { // A value type
   x: float32;
