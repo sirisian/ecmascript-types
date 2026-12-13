@@ -61,6 +61,8 @@ const last = JSON.parse.<AccountId>('{"id": 1.5, "\\u0069d": 9007199254740993}')
 String(last.id); // "9007199254740993"
 ```
 
+A missing member with a [declared integer default](declared-integer-defaults.md) already has a value formed at its declared type. For `type Row = { id?: uint64 = 9007199254740993 }`, both `JSON.parse.<Row>("{}").id` and `Composite.<Row>({}).id` give the exact integer 9007199254740993. A supplied `id` uses its own input.
+
 A default, an inherited value or a later replacement has no digits from the document. A write ends the original association even if the replacement Number compares equal after rounding. Deletion and conversion to an accessor also end it. An attribute-only change preserves it. A previously read field keeps the source captured with its value. Reference and shared targets apply the same integer rule at the target, without granting a reference, extending a borrow or bypassing a liveness check.
 
 Ordinary `JSON.parse`, its reviver, `any` and `number` keep their Number semantics. A floating-point target uses its existing rounding rule. The extension separately calls for exact `decimal128` and `bigint` input. Those conversions remain outside the current sized-integer specification.

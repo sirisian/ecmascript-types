@@ -747,12 +747,17 @@ namespace Reflect {
 	type TypeTupleElement = {
 		type: type;
 		rest: boolean;                                                    // true for a spread position
+		hasDefault: boolean;
+		initial: any;
 	};
 
 	type TypePropertyReflection = {
 		name: string | symbol;
 		type: type;
 		optional: boolean;
+		readonly: boolean;
+		hasDefault: boolean;
+		initial: any;
 	};
 }
 ```

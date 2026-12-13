@@ -35,9 +35,9 @@ namespace Reflect {
     | { kind: 'object'; properties: [].<TypePropertyReflection>; }
     | { kind: 'function'; signatures: [].<FunctionSignatureReflection>; };
 
-  type TypeTupleElement = { type: type; rest: boolean; };
+  type TypeTupleElement = { type: type; rest: boolean; hasDefault: boolean; initial: any; };
   type TypePropertyReflection = { name: string | symbol; type: type; optional: boolean;
-    readonly: boolean; initial: any; };
+    readonly: boolean; hasDefault: boolean; initial: any; };
 }
 ```
 
@@ -102,14 +102,26 @@ Round-tripping every type requires a node model that can express every type. The
 { kind: 'parameterized', base, metadata }               // float32.<{ m: 1 }>
 { kind: 'union',         members }                      // members: [] is never (§3.3)
 { kind: 'intersection',  members }
-{ kind: 'tuple',         elements }                     // each { type, rest, initial }
+{ kind: 'tuple',         elements }                     // each { type, rest, hasDefault, initial }
 { kind: 'array',         element, extent }              // extent: undefined for a dynamic length
-{ kind: 'object',        properties, indexSignatures }  // { name, type, optional, readonly, initial } and { key, value }
+{ kind: 'object',        properties, indexSignatures }  // { name, type, optional, readonly, hasDefault, initial } and { key, value }
 { kind: 'function',      signatures }                   // { parameters, return, thisType, narrows }
 { kind: 'reference',     target }                       // the `ref` borrow type (references.md)
 ```
 
-A signature's `parameters` are records of `type`, `name`, `index`, `optional`, `rest`, `initial`, and `metadata`; its `return` is a record of `type` and `metadata`; `thisType` and `narrows` are the declarative checker facts of §6.3. A node is a plain object and there is no interface naming these shapes — an earlier draft of this section annotated the catalog below with `Reflect.TypeReflection`, `TypePropertyReflection`, `TypeTupleElement`, and `TypeIndexSignature`, twenty uses of four names that exist in neither the specification nor the engine, and the kit erased them rather than invent them.
+Each reflected tuple element, object property and function type parameter has a Boolean `hasDefault`. For a function type this concerns a stored default. The initializer in a function declaration can be executable code and is never run to answer this question. A default of `undefined` sets it to `true`. A position without a default has `hasDefault: false` and `initial: undefined`. The `initial` field holds a copy of the converted value, so a [wide integer default](declared-integer-defaults.md) survives a round trip.
+
+```js
+type T = [uint8, uint64 = 9007199254740993];
+const node = Reflect.getReflection(T);
+node.elements[1].hasDefault;       // true
+String(node.elements[1].initial);  // "9007199254740993"
+Reflect.makeType(node) === T;      // true
+```
+
+A builder can omit `hasDefault` when `initial` supplies a value other than `undefined`. An omitted or `undefined` initial value without `hasDefault: true` provides no default. A property with a default must be optional. `Reflect.makeType` checks conversion, copying and placement. A builder that already evaluated an expression as a Number supplies that Number. Use a typed value or a BigInt for an exact wide integer.
+
+A signature's `parameters` are records of `type`, `name`, `index`, `optional`, `rest`, `hasDefault`, `initial`, and `metadata`. Its `return` is a record of `type` and `metadata`. The fields `thisType` and `narrows` are the declarative checker facts of §6.3. A node is a plain object and there is no interface naming these shapes — an earlier draft of this section annotated the catalog below with `Reflect.TypeReflection`, `TypePropertyReflection`, `TypeTupleElement`, and `TypeIndexSignature`, twenty uses of four names that exist in neither the specification nor the engine, and the kit erased them rather than invent them.
 
 **Three things the model settles.** A concrete intrinsic application's `generic` record has `base`, the intrinsic declaration's String name; `arguments`, its complete normalized arguments; and `parameters`, records with `name`, `domain`, and `default` where declared. For example, `rational64` reflects the base `'rational'` and arguments `[64]`. Nominal applications, including library types such as `Promise`, retain their declaration Type Object as `base`. `Promise.<string>` reflects arguments `[string, any]`; its base is `reflect(type Promise).generic.base`, not `type Promise`, which already denotes `Promise.<any, any>`. A bare intrinsic name in a concrete type position applies its defaults or reports a missing required argument; reflection introduces no public unapplied intrinsic family value. The `metadata` slots on signature and parameter records are always *undefined* when the record arrives through *type* reflection, since two identically-signed functions are one interned type however differently decorated; the same records serve declaration reflection ([decorators.md](decorators.md)), which is where decorators populate them. And a *computed* cycle has no name to print: an alias-produced cycle carries the alias's name and a builder-produced one has none, so the canonical print form is what a display shows.
 
@@ -215,8 +227,8 @@ export function literalValues(T: type) {
 // Keep the public parameter name while using an unshadowed metatype annotation.
 type TypeObject = type;
 export function prop(name: string | symbol, type: TypeObject,
-    { optional = false, readonly = false, initial = undefined } = {}) {
-  return { name, type, optional, readonly, initial };
+    { optional = false, readonly = false, initial = undefined, hasDefault = initial !== undefined } = {}) {
+  return { name, type, optional, readonly, initial, hasDefault };
 }
 export function objectOf(properties: [].<any>, indexSignatures: [].<any> = []): type {
   return Reflect.makeType({ kind: 'object', properties, indexSignatures });
@@ -370,7 +382,8 @@ type Mutable<T>  = { -readonly [P in keyof T]: T[P] };
 ```js
 // Builder
 export function partial(T: type): type  { return mapProperties(T, p => ({ ...p, optional: true  })); }
-export function required(T: type): type { return mapProperties(T, p => ({ ...p, optional: false })); }
+// A required property cannot carry a default. Other mappers keep both fields.
+export function required(T: type): type { return mapProperties(T, p => ({ ...p, optional: false, hasDefault: false, initial: undefined })); }
 export function readonly(T: type): type { return mapProperties(T, p => ({ ...p, readonly: true  })); }
 export function mutable(T: type): type  { return mapProperties(T, p => ({ ...p, readonly: false })); }
 
@@ -554,7 +567,7 @@ export function returnType(F: type): type {
 export function parameters(F: type): type {
   const [signature] = reflect(F).signatures;
   return Reflect.makeType({ kind: 'tuple',
-    elements: signature.parameters.map(p => ({ type: p.type, rest: p.rest, initial: p.initial })) });
+    elements: signature.parameters.map(p => ({ type: p.type, rest: p.rest, hasDefault: p.hasDefault, initial: p.initial })) });
 }   // a default lands as the trailing tuple form [T, U = d]
 ```
 
@@ -604,7 +617,7 @@ type InstanceType<T extends abstract new (...args: any) => any> =
 export function constructorParameters(C: type): type {
   const { signatures } = Reflect.getReflection.<Reflect.ClassMethod, C>('constructor'); // overload policy as in returnType
   return Reflect.makeType({ kind: 'tuple',
-    elements: signatures[0].parameters.map(p => ({ type: p.type, rest: p.rest, initial: p.initial })) });
+    elements: signatures[0].parameters.map(p => ({ type: p.type, rest: p.rest, hasDefault: p.hasDefault, initial: p.initial })) });
 }
 
 function build<C: type>(...args: constructorParameters(C)): C {

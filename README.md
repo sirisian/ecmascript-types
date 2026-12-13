@@ -724,6 +724,21 @@ let b: [] | null; // null
 
 A closed declared default is validated when its tuple or object type is formed, including interface properties, even if no value needs the default. Literals and folded expressions receive the same conversion check as other evaluable defaults. Generic-dependent defaults are checked after specialization supplies their dependencies. The existing compile-time evaluation budget applies, and the converted default is used consistently by construction and reflection.
 
+A declared integer default uses the digits you write, including a unary sign. Its type determines which values fit. The same declaration can therefore produce different defaults at different type arguments.
+
+```js
+type Entry<T: type> = { id?: T = 9007199254740993 };
+const exact: Entry.<uint64> = {};
+const rounded: Entry.<number> = {};
+String(exact.id);   // "9007199254740993"
+String(rounded.id); // "9007199254740992"
+
+type Tail = [int64 = -9223372036854775808]; // fits
+// type Bad = [int64 = -9223372036854775809]; // early type error
+```
+
+The converted value belongs to the type. Construction, reflection and type identity all use it. An explicit `Number(...)` still rounds, and `uint8(9007199254740993)` explicitly wraps to `1`. See [Declared integer defaults](declared-integer-defaults.md) for the boundary rules and alternatives.
+
 A tuple rest spreads a sequence type: its resolved, canonical operand must be an array or tuple. Write `[...[].<T>]` for an unbounded run of `T`; `[...T]` is valid only when `T` resolves to a sequence. Dependent generic operands retain this requirement until substitution, without rejecting the open declaration. Closed scalar and `any` operands, and unions that do not canonicalize to one sequence type, are errors. `Reflect.makeType` enforces the same formation rule.
 
 A tuple type is a fixed-length sequence of individually typed positions, written with the element types in brackets. Where ```[N].<T>``` is N elements of one type and ```[].<T>``` is any number of one type, ```[T1, T2, ...]``` is a fixed count of possibly-different types:
