@@ -283,6 +283,39 @@ A recursive generic default is evaluated only when an application needs that def
 
 A published returned signature also retains captured dependencies through generic aliases, including their defaults and computed bodies. The alias's own parameters remain distinct from outer captures and same-named caller parameters. Complete a required default under those bindings and recheck its consumers, including unused function bodies. [Captures through generic aliases](generic-default-evaluation.md#captures-through-generic-aliases) gives a paired consumer example and the design decision.
 
+#### Direct and nested evidence in a call
+
+A direct occurrence has the form `x: T`. A nested occurrence mentions `T` inside another type, such as `key: Composite.<{ x: T }>`. Keep explicit arguments and independently established result bindings. A direct borrow with a known storage contract requires that exact type. For each remaining parameter, combine all direct by-value contributions. Check nested uses against that binding. Structural inference can still supply a different parameter or infer `T` when there is no direct evidence. Argument evaluation stays in source order. Run each call below separately, since a rejected call can prevent the entire script from starting.
+
+```js
+function read<T: type>(key: Composite.<{ x: T }>, tag: T) {
+  return String(T) + "/" + String(key.x);
+}
+
+read(Composite({ x: 300 }), uint8(2));                  // "uint.<8>/44"
+read(Composite.<{ x: uint16 }>({ x: 300 }), uint8(2));  // incompatible key
+```
+
+Here `tag` fixes the width. Completion can offer a field of type `uint8` for a fresh key. A stored key keeps its shape, even if its contents would happen to fit. For two direct arguments, `a: T` and `b: T`, both still contribute to the join. Each overload uses this same order with its own parameters. See [dependent inputs and overloads](dependent-overload-inputs.md#which-arguments-supply-a-binding).
+
+An evaluated scalar constraint preserves the literal type of each admitted value. The scalar domain and the exact value both matter.
+
+```js
+function show<T: type extends uint8>(x: T) {
+  return String(T) + "/" + String(Reflect.typeOf(x));
+}
+
+show(2);                // "2/uint.<8>"
+show(uint8(258));       // "2/uint.<8>"
+show(258);              // outside uint8
+show(uint16(2));        // already in another integer domain
+show.<uint8>(uint8(2)); // "uint.<8>/uint.<8>"
+```
+
+The explicit conversion in the second call wraps before inference. A check against a constraint requires a fit. An eligible numeric literal can use its source digits, subject to [numeric argument rules](numeric-generic-overloads.md). With direct inputs `1` and `uint8(2)`, the same constraint gives the union `1 | 2` in the uint8 domain. If the value becomes known only during evaluation, keep the binding pending even when the declaration offers a default. A caller who needs the entire width can write `.<uint8>` or, for a declared result of `T`, provide an independently established `uint8` result context.
+
+At a direct `ref x: T` position, use the declared type of the location where available. For a `uint8` slot containing 2, a borrow preserves the ability to store another uint8. For `replace<T: type>(ref slot: T, value: T)`, the location fixes the only valid type for `value`. The literal `3` can initialize a uint8 slot, but a uint16 value and a second, incompatible location cannot widen that slot. A by-value receiver of a reference argument reads the value under the ordinary decay rule. Inference alone grants no read or write permission and cannot keep an invalidated location live.
+
 #### Referring to a value parameter's type
 
 A value generic's type is its declared constraint, so ```V: int32``` can be named ```int32``` directly. Where the type is inferred, or you would rather not repeat it, ```Reflect.typeOf(V)``` is a compile-time type expression that yields it, per the runtime type objects and compile-time type expression sections:
