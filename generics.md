@@ -296,7 +296,7 @@ read(Composite({ x: 300 }), uint8(2));                  // "uint.<8>/44"
 read(Composite.<{ x: uint16 }>({ x: 300 }), uint8(2));  // incompatible key
 ```
 
-Here `tag` fixes the width. Completion can offer a field of type `uint8` for a fresh key. A stored key keeps its shape, even if its contents would happen to fit. For two direct arguments, `a: T` and `b: T`, both still contribute to the join. Each overload uses this same order with its own parameters. See [dependent inputs and overloads](dependent-overload-inputs.md#which-arguments-supply-a-binding).
+Here `tag` fixes the width. Completion can offer a field of type `uint8` for a fresh key. A stored key keeps its width. A [singleton requirement](composite-singletons.md#a-direct-tag-and-a-stored-key) can test its exact immutable contents within that domain. For two direct arguments, `a: T` and `b: T`, both still contribute to the join. Each overload uses this same order with its own parameters. See [dependent inputs and overloads](dependent-overload-inputs.md#which-arguments-supply-a-binding).
 
 An evaluated scalar constraint preserves the literal type of each admitted value. The scalar domain and the exact value both matter.
 
