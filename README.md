@@ -2917,6 +2917,8 @@ A [generic overload with dependent inputs](dependent-overload-inputs.md) can use
 
 An [independent result type](dependent-overload-inputs.md#using-the-result-to-type-a-key) can also fix a field width. For `read<T: type extends uint8>(key: Composite.<{ x: T }>, label: string): T`, the annotation in `const y: uint8 = read(Composite({ x: 300 }), "ok")` fixes `T` to `uint8`. If the label leaves only this declaration, the field becomes 44. The bound by itself supplies no destination.
 
+A [nested declared result](dependent-overload-inputs.md#matching-a-nested-declared-result) can establish the same width. For a result `{ v: T }` and an expected `{ v: uint8 }`, substituting `uint8` reproduces the complete result. For `{ a: T, b: T }` with different expected widths, neither width works for both fields. This match gives a candidate no preference over other declarations.
+
 A call selects its signature as follows:
 
 1. Collect every declared signature for the name.

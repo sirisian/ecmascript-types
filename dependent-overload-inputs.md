@@ -90,6 +90,76 @@ Suppose the result fixes `T` to `string`. A writable `ref v: T` cannot accept a 
 | Assume a guarded creation always returns a Composite | Can hide a viable overload that receives a replacement's Boolean result. | Rust's resolved constructor paths have no equivalent mutable global lookup. | Permits invalid shape and inline-cache assumptions. | A previous getter can replace the callee. Evaluating it early also changes reference timing. | Reject the assumed category. |
 | **Reject only on a conflict independent of the unknown value** | Report a proven mismatch early. Preserve suggestions for a surviving fallback. | Rust's invariant writable targets are analogous. This proposal must also account for runtime alternatives. | Reuse exclusion and placement checks. No extra shapes or property reads. | Require every placement of the last candidate to fail without the proposed key. Keep checks on live arguments. | **Adopt.** An unresolved value on its own is no reason to reject. |
 
+## Matching a nested declared result
+
+```js
+function f<T: type>(k: Composite.<{ x: T }>, tag: string): Composite.<{ x: T }> {
+  return k;
+}
+function f(k: Composite.<{ x: uint16 }>, tag: boolean): boolean { return false; }
+
+const y: Composite.<{ x: uint8 }> = f(Composite({ x: 300 }), "ok");
+String(y.x); // "44"
+```
+
+The receiving annotation and the first declared result put `uint8` and `T` in the same field of the same construction. Substituting `uint8` for `T` reproduces the annotation. The label independently rules out the Boolean declaration. Completion can now offer `x: uint8` inside the fresh key. The body receives a key with `x` equal to 44. Removing the second declaration, moving it first or adding `extends uint8` to the binding preserves the call.
+
+A key constructed earlier keeps its representation. An explicit `f.<uint16>` keeps its binding even if the receiving annotation asks for `uint8`. Either choice can make a call fail. When the context is insufficient, completion can show the possible signatures and offer an explicit application. A guessed width can change which interned key a program stores.
+
+### Which positions can establish a binding?
+
+1. Take the declared result of each candidate separately, including a single declaration. Apply enclosing and explicit bindings. Use a closed expectation already supplied by the caller. The function body, the fields of a proposed key and the other candidates cannot supply this evidence.
+2. Compare object properties by key, tuple elements by position, arrays by extent and element, and Composite types by shape. Resolve aliases and stop at cycles. Use only finite data with established String keys and determined defaults. Skip signatures, separate write types, index signatures, tuple rests, references and computed positions requiring evaluation.
+3. At each occurrence of an ordinary type parameter owned by this declaration, take the corresponding closed leaf as a proposal. A leaf can be an established primitive domain, a resolved class or a nonempty union of such types taken whole. A literal, `any` or another open parameter supplies no proposal. A resolved scalar constraint requires the [same whole domain](#using-the-result-to-type-a-key). Keep other bounds and computed positions subject to their own rules.
+4. Substitute every proposal together. Require the same construction as the **entire** expectation, including companion members, optionality, readonly status and defaults. Matching only the requested fields or proving mutual assignability is insufficient. If this check fails, discard these proposals together. Other ordinary inference and assignment rules still apply.
+5. Keep the confirmed bindings fixed. Infer any remaining parameters from independent evidence. Check the direct and nested inputs, invariant locations, specialization and result as usual. Use the [ordinary test for a unique destination](contextual-composite-creation.md#which-overload-can-supply-the-shape) before typing a fresh key. Retain every competitor for the final call check and preserve the original declarations for specificity.
+
+| Declared result | Expectation | Evidence from this match |
+| --- | --- | --- |
+| `{ a: U, v: T }` | `{ v: uint8, a: uint16 }` | `T` is `uint8` and `U` is `uint16` together. |
+| `{ a: T, b: T }` | `{ b: uint8, a: uint8 }` | Both occurrences agree. |
+| `{ a: T, b: T }` | `{ a: uint8, b: uint16 }` | None. Neither width reproduces both fields. |
+| `{ v: T }` | `{ v: uint8 \| uint16 }` | The entire union for an unconstrained `T`. The context chooses no arm. |
+| `{ v: T }` | `{ readonly v: uint8 }` | None. The access modes differ. |
+| `[1].<T>` | `[].<uint8>` | None. The extents differ. |
+| `{ v: T, s: string }` | `{ v: uint8 }` | None. The expected view omits a member. |
+| `{ v: wrap(T) }` | `{ v: uint8 }` | None. A computation has no general inverse. |
+
+With the following declaration, a direct argument also has to fit the confirmed type. Run the calls independently.
+
+```js
+function read<T: type>(k: Composite.<{ x: T }>, tag: T): { v: T } {
+  return { v: k.x };
+}
+function read(k: Composite.<{ x: uint16 }>, tag: boolean): boolean { return false; }
+
+const ok: { v: uint8 } = read(Composite({ x: 300 }), 2);          // ok.v is 44
+const big: { v: uint8 } = read(Composite({ x: 300 }), 300);       // argument out of range
+const wide: { v: uint8 } = read(Composite({ x: 300 }), uint16(2)); // different domain
+```
+
+The field has a construction conversion. The direct argument needs admission. A direct `ref tag: T` would require a location with the confirmed contract. A matching contract says nothing about whether the location remains live after evaluating later arguments.
+
+### How much of the result should participate?
+
+[Rust inference](https://rustc-dev-guide.rust-lang.org/type-inference.html) offers a useful distinction between equality constraints and subtyping. An expected type can guide [`collect`](https://doc.rust-lang.org/stable/core/iter/trait.Iterator.html#method.collect). [Rust's variance rules](https://doc.rust-lang.org/reference/subtyping.html) also illustrate why the ability to read a value through a view says little about the writes permitted through it. Rust lacks this proposal's runtime dispatch and observable key construction. [C# method inference](https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/generics/generic-methods) provides the argument-driven alternative.
+
+| Direction | Completion and cost of a wrong guess | Prior art and limits | Production engine | Types and reference liveness | Other consequences and decision |
+| --- | --- | --- | --- | --- | --- |
+| Require explicit arguments for all nested results | Adding an unrelated sibling can remove field suggestions and break an existing call. | C# relies on arguments. Rust can use an expected collection. | Stable explicit specializations and no matching cost. | Safe, but loses independent evidence even with an exact match. | Reject as the default. Keep explicit application as an escape. |
+| Accept an assignable view or a subset of fields | Suggestions may select a width the caller never required. | Rust permits specific coercions. They do not recover a unique source type. | More candidate substitutions and potentially polymorphic construction sites. | Missing fields, variance and writable locations need independent proofs. | Reject for this rule. Ordinary assignment still handles views. |
+| Invert computations or try constructions until one works | A wrong suggestion may run a getter, convert a field or choose an unintended key. | Rust's constraint solving supplies no inverse for JavaScript functions. | Speculative allocation and interning, with observable effects on a failed attempt. | May repeat user code or access an invalidated location. | Reject. No general inverse or safe replay exists. |
+| **Require the complete construction after substitution** | Offer a field type on confirmed evidence and show alternatives otherwise. | Rust equality constraints are the close analogy. Runtime overloads still need admission. | Reuse comparisons of closed type records and substitutions. A guarded site can reuse its ordinary shape and inline cache. | Covers companion fields and access modes. Reads no storage and preserves later reference checks. | **Choose this.** Both declaration orders and an equivalent explicit application agree. |
+
+### How should repeated occurrences and direct inputs interact?
+
+| Direction | Completion and cost of a wrong guess | Prior art and limits | Production engine | Types and reference liveness | Other consequences and decision |
+| --- | --- | --- | --- | --- | --- |
+| Take the first occurrence | Reordering fields can silently change the suggested width. | Rust unification checks all obligations. | Cheap lookup, but declaration order can change the specialized shape. | A later occurrence or invariant location can contradict the first. | Reject because keys have no such priority. |
+| Join conflicting projections or allow a direct value to widen them | A union looks plausible until a specific field fails or the wrong key is created. | Argument joins here serve a different purpose from equality in Rust. | Additional union variants and dispatch guards can reach the same site. | A join need not reproduce any field or a writable contract. | Reject. A union explicitly supplied in one position remains valid whole. |
+| Discard a confirmed result as soon as a direct input occurs | A fitting `2` can change the suggestion to `number` and prevent a byte key. | C# starts with arguments. Rust can constrain an unsuffixed literal from context. | Stable argument specialization, with lost reuse of known destinations. | Preserves input checks but loses a proven binding even when every input fits. | Reject for a confirmed data result. |
+| **Require agreement and check each input under the substitution** | A mismatch can point to the offending input. No width guess depends on order. | Rust's simultaneous constraints are similar. JavaScript still evaluates left to right. | One confirmed substitution per candidate. No new runtime tags or trial shapes. | Preserves literal fit, invariant storage, actual reference reads and lifetime checks. | **Choose this.** The binding supplies no tie-break and never authorizes a conversion by itself. |
+
 ## Explicit application and storage
 
 ```js
