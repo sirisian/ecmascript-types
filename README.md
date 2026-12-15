@@ -1403,6 +1403,8 @@ Four things remain implicit, and none of them is a conversion between two typed 
 
 **A ```const``` of a numeric constant behaves as if inlined.** ```const K = 3.14``` used where a ```float64``` is wanted is a ```float64```, and where a ```float32``` is wanted a ```float32``` — the same two values the literal ```3.14``` gives in those positions, from one binding. The initializer may compute: ```const TAU = 2 * PI``` qualifies, and so does a chain of such constants. Nothing about the binding changes — ```typeof K``` is ```'number'```, ```K === 3.14``` holds, and with no contextual type it is a ```number```, so untyped code runs unchanged.
 
+An import of that constant follows the same rule. After `export const id = 9007199254740993`, a consumer's `const wide: uint64 = id` keeps the last digit, even though `String(id)` gives `"9007199254740992"`. A namespace access such as `data.id` works too. Each access still reads the binding and can throw before initialization. See [Numeric constants across modules](imported-numeric-constants.md).
+
 A ```let``` does **not** take its context's type. A mutable binding's type must be fixed, or a reassignment would have nothing to check against — so ```let``` is the spelling for an ordinary ```number``` variable, and ```const n: number = 5``` is how a constant is pinned to one. The distinction is the one TypeScript already draws between ```const x = 5``` and ```let x = 5```, and the diagnostic says which fix applies:
 
 ```js
