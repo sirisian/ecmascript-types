@@ -45,7 +45,7 @@ Use the same test as for a local numeric constant. Follow the resolved module an
 | Declare `id: number` | The producer committed to Number. A `uint64` parameter cannot accept it implicitly. |
 | Declare `id: uint64` | The producer supplies an actual `uint64` even to an untyped reader. |
 | Read a mutable export, a reference, a getter or a call result | Use the ordinary value and any established contract. No source digits pass through that read. |
-| Export `const tau = 2 * Math.PI` | The existing binary floating-point rule applies. A decimal destination gets no exact expansion of p. |
+| Export `const tau = 2 * Math.PI` | The existing binary floating-point rule applies. A decimal destination gets no exact expansion of `Math.PI`. |
 
 A known property name on an ordinary object cannot establish a link to the declaration of its value. A known Number payload alone cannot tell which integer produced it. See [integer literal contexts](contextual-integer-literals.md) and [overloads after erasure](gradual-overload-inputs.md).
 
