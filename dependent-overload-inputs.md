@@ -31,6 +31,65 @@ For a stored composite whose shape can still affect dispatch, [determine the pos
 
 No inference step calls a getter, tries a conversion, creates a trial key or reads a borrowed location. Argument evaluation, reference admission, parameter initialization and later access retain their usual effects and liveness checks. A later argument can still invalidate a borrow before entry.
 
+## Using the result to type a key
+
+```js
+function read<T: type extends uint8>(key: Composite.<{ x: T }>, label: string): T {
+  return key.x;
+}
+function read(key: Composite.<{ x: uint16 }>, label: boolean): uint8 { return 9; }
+
+const y: uint8 = read(Composite({ x: 300 }), "ok");
+String(y); // "44"
+```
+
+Both declarations can return `uint8`. The string label rules out the second. In the first, the declared result is the declaration's own `T`. The receiving annotation independently fixes `T` to the entire `uint8` domain, which satisfies its bound. Now completion can show `x: uint8` before the programmer fills in the key. The [typed creation](contextual-composite-creation.md#which-overload-can-supply-the-shape) converts the field once. The selected body sees `T` as `uint8` and `key.x` as 44. Reversing the declarations preserves both facts.
+
+For this inference rule, match a direct declared result parameter against an independently established closed expectation. Retain an explicit type argument first. The parameter must be an ordinary non-variadic type parameter with no type parameters of its own. A resolved scalar bound confirms the binding when it is the **same type** as the expectation. This covers `string`, `boolean`, `bigint`, `number`, fixed-width signed and unsigned integers, and `float16`, `float32` and `float64`. Compare types after resolving aliases. Do not run a type computation or predicate to discover a shape.
+
+The binding belongs to one candidate. It can close a nested input even when no argument directly receives `T`. Withhold all proposed fresh keys together. Require a unique possible declaration and a determined source position before supplying a shape. Check the complete call against the original group when possible. At runtime use the actual arguments and preserve every constraint, predicate, argument and result check.
+
+| Change to the example | Consequence |
+| --- | --- |
+| Write `read.<uint8>` | The explicit application supplies the same binding. |
+| Write `Composite.<{ x: uint8 }>({ x: 300 })` or save that key first | The existing key already fits. No recreation is needed. |
+| Use an existing `Composite.<{ x: uint16 }>` | The string arm cannot receive that representation. The Boolean arm cannot receive the label. |
+| Remove the expected type or infer the return from the body | Neither the upper bound nor the body supplies this result binding. Write an application when independent evidence is missing. |
+| Change the second label to `string` | Both declarations survive. The result does not choose a field width. Supply a typed key or select the generic explicitly. |
+| Add a fallback accepting the ordinary key | Retain the fallback during the independent check. Its presence can change the result. |
+
+### What can a bound establish?
+
+[Rust's `Iterator::collect`](https://doc.rust-lang.org/stable/core/iter/trait.Iterator.html#method.collect) can use a destination or an explicit type argument. [Rust bounds](https://doc.rust-lang.org/reference/trait-bounds.html) still have to hold at use. [C# generic method inference](https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/generics/generic-methods) relies on method arguments and does not infer from the return value or constraints alone. Neither model combines this proposal's runtime overload groups with interned Composite keys.
+
+| Direction | Completion and cost of a wrong guess | Prior art and limits | Production engine | Types and reference liveness | Other consequences and decision |
+| --- | --- | --- | --- | --- | --- |
+| Always require explicit type arguments for a constrained arm | Adding an unrelated overload breaks working calls and loses field suggestions. | Closer to C# than Rust. The single-function form here already uses context. | Cheap and stable at an explicit site. | Safe for an explicit call, but loses independent evidence. | Reject the blanket restriction. Retain explicit application as an escape hatch. |
+| Use the bound as a default | Suggests a width even with no result context. This can silently change 300 to 44. | Rust bounds permit multiple solutions. A bound need not be a default. | Fewer shapes at the cost of a different observable key. | Can bury singleton evidence or choose a wider contract than a writable slot permits. | Reject. Defaults have their own declaration and ordering rules. |
+| Accept any assignable expectation, or infer backwards through arbitrary results | Precise-looking literal suggestions can promise a value the body cannot return. | Rust checks obligations separately. Its inference does not invert arbitrary JavaScript builders. | More candidate substitutions and polymorphic construction sites. | One-way assignability cannot establish equality or settle a predicate. | Reject as a general shortcut. Other independent inference rules still apply. |
+| Construct for the most promising declaration and retry | A new overload or changed rank can silently alter field conversion. | Neither Rust nor C# runs a getter per hypothetical target. | Duplicates registry and shape work and can invalidate inline caches. | Circular evidence, duplicated effects and changed borrow timing. | Reject. No trial key may participate in selection. |
+| **Bind the direct result on an independent exact match** | Complete the field at the confirmed width. Show unresolved choices when several destinations survive. | Rust's expected result and explicit application are useful analogies. Runtime selection is specific to this proposal. | Retain a candidate-local substitution. Cache a confirmed shape at the creation site under the existing callee guard. | Check all other inputs and invariant locations independently. No early reads. | **Adopt.** A bound can confirm the caller's expectation without supplying one. |
+
+### What happens at a direct input?
+
+A direct by-value argument still needs admission. With `tag: T` and the same `uint8` expectation, a literal 2 fits and 300 fails. Field conversion inside a typed Composite is a separate operation. A direct `ref tag: T` checks the declared storage type for equality. A location restricted to the literal `"ok"` cannot act as writable `string` storage, even though its current value is a string.
+
+| Direction | Completion and cost of a wrong guess | Prior art and limits | Production engine | Types and reference liveness | Other consequences and decision |
+| --- | --- | --- | --- | --- | --- |
+| Let the current argument or location replace the established result binding | Completion can suggest a different writable domain for the same result. | Rust can infer from a borrow, but must respect an already fixed type. | Recompute bindings and potentially specialize on current contents. | Loses order independence and the single-function invariant contract. | Reject. A new narrower binding can change dispatch. |
+| Let result context authorize conversion everywhere | Appears convenient until a write or out-of-range value silently changes a caller's data. | Rust does not coerce an arbitrary mutable slot into a new storage contract. | May require adapters and temporary storage. | Breaks invariance, numeric admission and alias identity. | Reject. |
+| **Fix the result first and check each direct occurrence** | Show the exact required value or location. A wrong guess fails at its own obligation. | Rust's mutable references suggest invariance. Runtime liveness here also depends on later JavaScript effects. | Reuse location metadata and the existing call checks. No changes to object shapes. | No speculative dereference. A subsequent argument can still invalidate a borrow before entry. | **Adopt.** Keep ordinary inference for parameters that remain unbound. |
+
+### When can an incomplete call fail early?
+
+Suppose the result fixes `T` to `string`. A writable `ref v: T` cannot accept a slot declared as `"ok" | "no"`. The callee could write a third string. This conflict survives even when the value returned by a guarded `Composite` call is unknown. A second declaration accepting that slot changes the analysis. Keep it available. If the overload group itself is only known at runtime, check it there.
+
+| Direction | Completion and cost of a wrong guess | Prior art and limits | Production engine | Types and reference liveness | Other consequences and decision |
+| --- | --- | --- | --- | --- | --- |
+| Defer all incomplete calls | A known location error appears only when the call runs. | JavaScript commonly checks at runtime. Rust can diagnose incompatible borrows before execution. | Adds dispatch work on a provably failing path. | Runtime checks protect writes, but lose a static rejection. | Reject blanket deferral. |
+| Assume a guarded creation always returns a Composite | Can hide a viable overload that receives a replacement's Boolean result. | Rust's resolved constructor paths have no equivalent mutable global lookup. | Permits invalid shape and inline-cache assumptions. | A previous getter can replace the callee. Evaluating it early also changes reference timing. | Reject the assumed category. |
+| **Reject only on a conflict independent of the unknown value** | Report a proven mismatch early. Preserve suggestions for a surviving fallback. | Rust's invariant writable targets are analogous. This proposal must also account for runtime alternatives. | Reuse exclusion and placement checks. No extra shapes or property reads. | Require every placement of the last candidate to fail without the proposed key. Keep checks on live arguments. | **Adopt.** An unresolved value on its own is no reason to reject. |
+
 ## Explicit application and storage
 
 ```js

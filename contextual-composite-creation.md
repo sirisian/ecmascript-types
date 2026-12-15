@@ -71,6 +71,22 @@ A copied field reads a live reference when the expression runs. A reference pass
 
 `read(Composite({ x: 300 }), ...["ok"])` has no established tag. The array's iterator can yield a Boolean. An immutable `Composite.<[string]>` sequence can establish the string position. In `read(...[Composite({ x: 300 })], tag: "ok")` the final written tag supplies the evidence. The fresh element can receive the small shape, and the iterator still controls which value reaches the call. A later named spread can replace an earlier tag. Every written initializer still runs once.
 
+A [binding from the declared result](dependent-overload-inputs.md#using-the-result-to-type-a-key) survives an unknown spread. Substitute it only at independently determined construction sites. For example, the final label below excludes the Boolean declaration even though the iterator's contributions are unknown.
+
+```js
+function read<T: type extends uint8>(key: Composite.<{ x: T }>, label: string): T {
+  return key.x;
+}
+function read(key: Composite.<{ x: uint16 }>, label: boolean): uint8 { return 9; }
+
+const x: uint8 = read(...[Composite({ x: 300 })], label: "ok");
+String(x); // "44"
+```
+
+The fresh array element receives the `uint8` field context. An iterator yielding a different key still supplies that other key to dispatch. Moving `"ok"` inside the array loses the independent discriminator because both declared results are `uint8`. A label before a later unknown spread can also be overwritten.
+
+For two fresh calls, resolve each callee at its own position. A getter in the first can replace the global `Composite` before the second lookup. In that case the second call's apparent spelling cannot rule out a Boolean receiver. Capturing the intrinsic in an immutable local before that getter preserves its identity.
+
 | Direction | Ergonomics and wrong guesses | Prior art and limits | Production engine | Correctness and reference liveness | Other effects and decision |
 |---|---|---|---|---|---|
 | Trust mutable storage and literal properties | Attractive completion until a hook changes the kind, count or values of contributions. | A Rust array has a fixed extent. A JavaScript iterator can be replaced and an object can spread positionally. | Would need prototype and iterator guards before earlier arguments run. | A premature lookup can change effects and reference validity. | Reject. The source layout cannot select an overload. |

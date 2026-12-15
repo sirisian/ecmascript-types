@@ -2915,6 +2915,8 @@ A [fresh Composite argument](contextual-composite-creation.md#which-overload-can
 
 A [generic overload with dependent inputs](dependent-overload-inputs.md) can use the type of another argument to determine that shape. In `f<T: type>(key: Composite.<{ x: T }>, tag: T)`, an established `uint8` tag supplies `T` before checking the key. An explicit `f.<uint8>` supplies it directly. Use the same binding to check the selected result and run the body.
 
+An [independent result type](dependent-overload-inputs.md#using-the-result-to-type-a-key) can also fix a field width. For `read<T: type extends uint8>(key: Composite.<{ x: T }>, label: string): T`, the annotation in `const y: uint8 = read(Composite({ x: 300 }), "ok")` fixes `T` to `uint8`. If the label leaves only this declaration, the field becomes 44. The bound by itself supplies no destination.
+
 A call selects its signature as follows:
 
 1. Collect every declared signature for the name.
