@@ -18,6 +18,27 @@ Optional calls that short-circuit evaluate no arguments. Otherwise arguments pre
 
 Bind the retained contributions against the callable view or each overload/case candidate. Neither selection nor a losing candidate replays effects. Ordinary empty spreads supply zero arguments; they do not invent placeholders or named-rest scope. Reference forwarding retains its separate permission and live-location checks, including empty occurrence metadata. This applies to calls, construction and super calls.
 
+## Missing arguments and defaults
+
+An own key is visited once. Redefining a property in one object replaces its value at that key. Two spreads can supply separate values to a named rest. An [overloaded call with an erased input](erased-overload-arguments.md) uses these same contributions.
+
+```js
+function f(a: string = "d", b: string = "e") {
+  return a + "/" + b + "/" + String(arguments.length);
+}
+const g: any = f;
+const args: any = { get a() { delete args.b; return "A"; }, b: "B" };
+g(...args) + "|" + g(a: "A", b: undefined) + "|" + g(b: "B"); // "A/e/1|A/e/2|d/B/2"
+```
+
+Deleting the trailing key or making it non-enumerable before its turn leaves one argument. Explicit `undefined` occupies a slot even when it triggers a default. A later supplied value needs a placeholder for an earlier omitted parameter. The selected body's initializer runs on entry. A declared default from a callable view supplies an actual value when forming the list forwarded to the body.
+
+| Direction | Completion and cost of a wrong guess | Prior art and limits | Production engine | Types and liveness | Other consequences and decision |
+| --- | --- | --- | --- | --- | --- |
+| Pad every optional slot | Completion can mark inputs optional, yet omission looks like an explicit argument to the body. | Rust requires ordinary arguments. JavaScript distinguishes omission by count. | Fixed width with extra stores and argument materialization. | Invents occurrences and risks treating absence as a supplied value. | Reject. Even an empty object would change arity. |
+| Remove every gap | Later named values silently slide into earlier parameters. | Rust positional calls cannot represent these holes. | Compact list, incorrect positional call cache. | Can send a value or reference to the wrong contract. | Reject. |
+| **Fill through the last supplied argument or callable-view default** | Completion can distinguish optional slots from supplied defaults. Omission preserves observable arity. | JavaScript defaults retain the caller's count. Rust has no direct named omission model. | Compute the end during placement. Only interior gaps need stores. No new object shapes. | Preserves actual positions, defaults and reference requirements without reading a property twice. | **Recommend.** A callee initializer alone adds no argument. |
+
 ## Direction decisions
 
 The criteria below are fixed: ergonomics includes autocomplete and the cost of a wrong guess; performance means a real engine, including shapes and inline caches. The recommendation is independent of implementation effort.
