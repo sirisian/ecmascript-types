@@ -17,6 +17,8 @@ The last line must not be rejected using the former declaration's string result.
 
 The user-facing distinction is between a declared API contract and evidence about the value currently read. An editor can still show the declaration and signature, but should not present a withdrawn result contribution as an unconditional guarantee. A wrong guess crosses an existing typed receiving boundary where one exists. An untyped discarded call does not acquire a new result check merely because the old declaration had a result annotation.
 
+For [a replaced Script function](replaced-global-overloads.md), apply this distinction before selecting candidates or constructing arguments. A store through the global object can replace the function together with its parameters and overloads. A plain copy captures the value read at its initializer. An annotated copy supplies a separate callable view.
+
 ## Requirements for a valid solution
 
 1. Recognize replacement through aliases, reflection and indirect dynamic source; direct identifier assignments are not the only writes.

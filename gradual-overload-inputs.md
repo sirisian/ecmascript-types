@@ -18,6 +18,8 @@ The immutable alias `read` gives the caller a stable overload group. The String 
 
 The call also gives `boolean | string` when it runs inside a loop after the same initializer of `read`. A later write to `globalThis.pick` cannot replace the function already copied into `read`. A fresh `pick(x)` in the loop can see an earlier iteration's replacement. See [ordering global reads in loops and callers](global-call-origins.md#loops-and-callers).
 
+The independent checks below assume a known group. If [a global property write can replace the group](replaced-global-overloads.md), old parameter names and results may both be unavailable. Use the signature of a saved value or an independently checked view where one exists.
+
 Try each replacement below **in place of the last two statements**. The difference between a context at the call and a check of an already obtained result is observable.
 
 | Replacement | Outcome with `k` as written |
