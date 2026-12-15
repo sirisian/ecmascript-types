@@ -11,6 +11,8 @@ const value := f("ok");     // static error, the call has no public result type
 
 Replacing the producer body with `x => new Dog()` makes `const dog: Dog = f(1)` valid. A dormant assignment of that call to a String then fails before any module body runs. Calling `original` still follows the ordinary unannotated binding rules. Both names denote the same function object. The storage boundary can also handle a later write to `let f := original`. An erased non-callable replacement throws and leaves the preceding function in the slot.
 
+A wrapper that calls the copy can itself escape as a callback. Its consumer sees the [completed result of the wrapper](captured-callable-results.md), even if it is the first use of that wrapper.
+
 ## Evidence and timing
 
 Follow the immutable value back to its producer. Parentheses, terminal comma operands, simple copies, and resolved named or namespace exports can preserve it. Check a chosen function in the declaration's lexical, receiver and generic environment. A local import of a mutable export cannot establish stability. An explicit `any` view, an ordinary property read, a replaceable source and an untyped call returning an opaque value provide no such proof. A written callable contract continues to work through its own ordinary rules. A plain copy of a replaceable untyped named declaration also lacks the immutable proof. An explicit request at the declaration or a written callable type supplies the desired contract.

@@ -20,6 +20,8 @@ A participating producer supplies an independent result contract. In `function p
 
 An import, re-export or namespace selection does not add an annotation. Resolve namespace identity and shadowing before using the exported declaration's provenance; an unrelated same-shaped object is governed by its own contract.
 
+See [results through captured callable aliases](captured-callable-results.md) for the effect of copying a declaration before or after its binding may have changed.
+
 ## Requirements and decision
 
 A solution must preserve annotation-seeded participation, equivalent callable spellings, explicit erasure and storage annotations, declaration identity, generic substitution, private inference answers and independently required runtime boundaries. It must compute no type by executing a body, default or captured initializer.
