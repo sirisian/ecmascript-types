@@ -130,6 +130,8 @@ p instanceof Composite.<IPoint>;              // true, and narrows from Composit
 
 Static overlap follows these contracts, not the internal Type Record kind. `Composite` overlaps every shaped Composite; different shapes can overlap through width subtyping or omitted optional members. Known incompatible kinds, required members and admitted tuple lengths still prove disjointness. See [Composite overlap](composite-overlap.md) for the shared judgment, recursion rules and all considered directions.
 
+A stored key can reach a shaped overload even when its declared view is broad. The [result of an overloaded call](composite-overload-results.md) accounts for the declarations that can still return a value.
+
 The example relies on three rules.
 
 **The stored fields determine the runtime type.** `Reflect.typeOf(p.x) === (type int32)`. A shape with the same required fields and stored types denotes the same composite Type Object. A value with extra fields, or one built through an optional member with a default, can have a more specific runtime type. Two interface declarations keep their own identities even when their frozen shapes agree.

@@ -27,6 +27,8 @@ The tag rules out the Boolean declaration. It also fixes `T` in the first declar
 4. Withhold **all** proposed [fresh Composite creations](contextual-composite-creation.md#which-overload-can-supply-the-shape) together when establishing their destinations. A known tag, a separately formed key or an independent default can determine a shape. Two fresh keys cannot bootstrap one another. A possible catch-all still blocks the contextual construction. Confirm a statically decidable call against the whole group.
 5. Test applicability and rank with the instantiated signatures. Keep the original positions for specificity, including the distinction between a written concrete parameter and a type parameter. Reuse the winner's bindings for its result and body. Match occurrences by declaration, so an inner generic function declaring its own `T` keeps it.
 
+For a stored composite whose shape can still affect dispatch, [determine the possible results](composite-overload-results.md) using each declaration’s own established bindings. A possible shape cannot supply a missing binding.
+
 No inference step calls a getter, tries a conversion, creates a trial key or reads a borrowed location. Argument evaluation, reference admission, parameter initialization and later access retain their usual effects and liveness checks. A later argument can still invalidate a borrow before entry.
 
 ## Explicit application and storage

@@ -75,6 +75,8 @@ Run this comparison after independent inference and placement. A match that need
 
 Retain a runtime choice when unknown contents could decide it. No candidate can use that check to choose a [fresh construction context](contextual-composite-creation.md), change an inferred tag or narrow a borrowed slot. A by-value copy from a reference still requires a live location at the ordinary read. Argument evaluation can invalidate it before dispatch.
 
+When a payload can still decide the call, use the [possible overload results](composite-overload-results.md) for a saved value or an inferred return. A fallback predicate alone cannot narrow another argument.
+
 ## Why these choices
 
 [Rust literal patterns](https://doc.rust-lang.org/reference/patterns.html#literal-patterns) test an existing value. [Rust const parameters](https://doc.rust-lang.org/reference/items/generics.html#const-generics) make a value part of an explicitly parameterized item. Neither provides the combination of runtime Type Objects, a heap-wide composite registry and overloaded JavaScript calls. [TypeScript literal inference](https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#literal-inference) is a useful guide to completion, with no comparable runtime registry obligation.
