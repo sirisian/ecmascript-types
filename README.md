@@ -2897,7 +2897,7 @@ See the [decorators](decorators.md) extension's function reflection for how a na
 
 #### Overload Resolution
 
-When an [argument has type `any`](erased-overload-arguments.md), check the names, argument count, other inputs, reference requirements and declared result context that are already known. If an unknown argument still matters, select the overload when the values are available. In `pick(k)` with String and Boolean overloads and `k: any`, a String selects the String overload. An extra argument in `pick(k, 1)` can still be a type error before evaluation.
+When an [argument has type `any`](erased-overload-arguments.md), check the names, argument count, other inputs, reference requirements and declared result context that are already known. If an unknown argument still matters, select the overload when the values are available. In `pick(k)` with String and Boolean overloads and `k: any`, a String selects the String overload. An extra argument in `pick(k, 1)` can still be a type error before evaluation. [Copying a value of type `any`](gradual-overload-inputs.md) into `const x = k` keeps this check and the possible results of a stable group.
 
 A [fresh Composite argument](contextual-composite-creation.md#which-overload-can-supply-the-shape) can receive a shape when independent information leaves one possible declaration and determines the argument's destination. For example, a string tag can rule out a Boolean overload before a key is built. A better rank alone supplies no construction context. Check the complete call against the whole group.
 

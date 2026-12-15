@@ -12,7 +12,7 @@ const value = read(k);
 String(value) + "/" + String(read(k: k)); // "s/s"
 ```
 
-The value of `k` selects the String overload. Changing its initializer to `true` gives `"true/true"`. Changing it to `1` gives a runtime `TypeError` because neither overload accepts the value. Adding an extra argument as in `read(k, 1)` is a type error before evaluation, whatever the value of `k`. The same checks apply in a function with a plain, implicitly `any` parameter.
+The value of `k` selects the String overload. Changing its initializer to `true` gives `"true/true"`. Changing it to `1` gives a runtime `TypeError` because neither overload accepts the value. Adding an extra argument as in `read(k, 1)` is a type error before evaluation, whatever the value of `k`. The same checks apply in a function with a plain, implicitly `any` parameter. They also apply after [copying the value](gradual-overload-inputs.md) into `const x = k` or `let x = k`. A guard on `x` can supply a more precise type at the call.
 
 The immutable alias in this example gives the caller a stable group. Completion on `value` can offer operations common to `boolean | string`. A guard such as `value is string` makes `value.length` available. Assigning the already obtained value to a String without a guard is unsafe. Writing `const s: string = read(k)` asks a different question. The declared result filters the overloads at the call. A Boolean input then fails at dispatch. An inferred result can describe a successful call but cannot select a declaration.
 
