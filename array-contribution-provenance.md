@@ -54,3 +54,54 @@ Keep the receiving check unless an independent proof establishes the actual stor
 ## Audit scope
 
 This increment repairs array contribution provenance, applies the existing unknown-element rule consistently, and retains receiving checks on array/tuple member derivations. It preserves the separate static iteration and runtime storage rules. Literal-derived member reads and provenance of named callable declarations remain separate audit work; this change does not silently decide those questions.
+
+## Captured dependencies in inferred arrays
+
+A factory can publish one signature whose construct predicate closes over a different binding on each call.
+
+```js
+function make(limit) {
+  return (k: { new(n: number): object where n > limit }, n) => new k(n);
+}
+function Body(n) { this.n = n; }
+const a = make(1), b = make(3);
+const items = [a, b];
+items[0](Body, 2); // enters Body
+items.reverse();
+items[0](Body, 2); // TypeError before Body
+```
+
+The author sees one callable shape in signature help. Forming the list must succeed without invoking the functions or their predicates. Invoking either function still uses its own captured environment. Two calls of `make(1)` can contribute different activations even when the limits happen to compare equal.
+
+### Which contracts can occupy an index?
+
+Where the existing rules establish an inferred array boundary, keep the array homogeneous. For each alternative of the inferred element type, complete its unresolved dependencies independently from the checked contributions actually supplied. A function created directly in the literal can supply its own creation context. Respect the same declaration, binder, parameter, result and predicate checks as for an individual result. Join distinct completions **of the whole element**. Keep an alternative unchanged if no dependency was supplied. Preserve every written or erased constraint, elision contribution, extent and access mode. Neither evaluating a predicate nor inspecting the current contents of an array can supply a missing identity.
+
+For `[[a], [b]]`, each row can satisfy either complete row contract. A row combining the two activations is a different contract. Likewise `[{ f: a, g: b }, { f: b, g: a }]` gives two alternatives for an entire record. It provides no evidence for a record with both fields set to `b`. An individual read can project the alternatives for a path common to every member, such as `rows[0].f`. The dependency stays private to the receiving operation and its checked view. It does not change the symbolic signature shown by tooling.
+
+A plain array that already conforms retains its identity and ordinary mutation semantics. After `items[0] = make(5)` through an erased alias, the next required receiving check through the old view fails for that new activation. Restoring `a` or `b` repairs the read. If an existing boundary establishes typed storage, its writes enforce the completed domain immediately. Both forms permit reordering. Checking a value neither authorizes a reference after its location disappears nor guarantees that future reads still have that value.
+
+The [Rust array model](https://doc.rust-lang.org/reference/types/array.html) provides a useful comparison for a common element type. [Rust closures](https://doc.rust-lang.org/reference/types/closure.html) distinguish an anonymous closure type from the values it captures. Rust's fixed length and static borrow checks do not determine JavaScript's rules for mutable aliases or runtime contract identity.
+
+| Direction | Ergonomics and wrong guesses | Prior art and limits | Production engine cost | Type and liveness checks | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Erase the element or skip admission | Signature help disappears or a bad value survives to an unrelated use. | Rust trait objects still have a callable interface. | Saves a check by discarding useful specialization information. | Loses anchored obligations and gives no proof of a live location. | Reject because wrapping a value would remove a contract. |
+| Demand a single activation or choose the first | Ordinary factory output can fail at initialization or depend on source order. | Rust permits many values of one closure type. | A single environment guard is cheap. | Conflates distinct predicate contexts even for equal captures. | Reject because the second value has its own legitimate contract. |
+| Remember a separate contract for every index | Reversing or growing a dynamic list becomes surprising. Tuple completions imply fixed positions. | Rust tuples distinguish positions. Arrays share an element type. | Per-index bookkeeping and invalidation on shifts complicate indexed inline caches. | Changes array extent or mutation rules. A saved index cannot keep a reference live. | Reject because positions are interchangeable. |
+| Accept any activation of the same declaration | Completion looks precise but a later write can silently change what a call accepts. | Rust captures affect behavior without entering type identity. This proposal expressly distinguishes predicate environments. | A code-identity guard alone is attractive. | Admits unrelated contexts and weakens an established storage contract. | Reject because code identity alone is insufficient. |
+| Reconstruct the target from current backing | An alias can make its own incompatible write appear valid. | Safe Rust storage already enforces its type. Mutable JavaScript backing can have getters. | Rescans can invoke user code and invalidate shape guards. | Makes a candidate its own witness and can repeat a read after invalidation. | Reject because the obligation must be independent of the candidate. |
+| Join captures separately at every leaf | Help suggests combinations never contributed by any row. | Rust distinguishes a sum of structs from a struct of independent sums. | Avoids some whole-record tests at the cost of a broader domain. | Invents field combinations and can alter parameter variance. | Reject because it loses correlations. |
+| **Join independently completed whole elements** | Preserve common signature help and ordinary reordering. Incompatible writes fail at the established boundary. | Rust's uniform array type is the useful analogy. Runtime capture identity requires an additional check here. | Share templates and guard a set of distinct context identities off the array shape. A direct identity lookup can avoid a linear scan for common callable cases. | Preserve each contribution, its own predicates and existing storage and reference checks. | **Choose.** No new inference anchor, ambient specialization or permanent per-index metadata is needed. |
+
+### Which read supplies the value?
+
+Apply the view to the value obtained by an indexed read after ordinary reference checks. The same projection applies when the intrinsic Array iterator reads that source for a value step, including a bound step on the same iterator. A custom iterator can return anything, including values from another array. Follow its actual result, default selection and closing behavior. A mutable spread with unknown static yield stays unknown. An old checked view cannot supply a fresh read or revive a removed reference.
+
+Several completions of one element alternative can require the same nested read. Retain the first answer for that occurrence through membership and conversion. A changing getter that first supplies a foreign activation cannot make the check pass by supplying a compatible value on retry. Two different positions containing the same inner array still perform independent sequence reads.
+
+| Direction | Ergonomics and wrong guesses | Prior art and limits | Production engine cost | Type and liveness checks | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Project by iteration count regardless of protocol | Tooling promises an element even when a replacement iterator yields something else. | Rust's `Iterator::Item` is declared by a particular implementation. JavaScript can replace the method. | Cheap counting bypasses the necessary method and receiver guards. | Can attach an unrelated array's obligation to a result. | Reject because iteration need not read the corresponding slot. |
+| Read again for every completion | A getter's side effects and the answer to one check depend on alternative order. | Rust matching can inspect one scrutinee repeatedly without performing another JavaScript property read. | Repeated calls disrupt inline caches and magnify work. | Can admit a second answer after rejecting the value actually supplied. | Reject because the alternatives complete one obligation. |
+| Snapshot eagerly or cache by object across checks | Unused getters run or later writes disappear from view. | A Rust borrow has a defined lifetime. These aliases have no comparable freeze. | Requires traversal or mutation tracking and retains objects across unrelated operations. | Changes abrupt completion order and can reuse stale observations. | Reject because distinct positions and operations can observe different values. |
+| **Observe on demand for the current occurrence** | Respect actual iteration, ordinary side effects and the first failure. Signature help follows the established source. | Rust's distinction between collection and iterator is useful. Dynamic dispatch still requires a guard. | Guard the intrinsic and source. Retain only demanded reads in temporary state with no new object shape. | Reuse inputs across completions of one obligation. Discard failed admission evidence and check reference liveness at use. | **Choose.** Preserve independent union candidates, reentrancy and iterator closing. |
