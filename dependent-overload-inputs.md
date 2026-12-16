@@ -90,6 +90,10 @@ Suppose the result fixes `T` to `string`. A writable `ref v: T` cannot accept a 
 | Assume a guarded creation always returns a Composite | Can hide a viable overload that receives a replacement's Boolean result. | Rust's resolved constructor paths have no equivalent mutable global lookup. | Permits invalid shape and inline-cache assumptions. | A previous getter can replace the callee. Evaluating it early also changes reference timing. | Reject the assumed category. |
 | **Reject only on a conflict independent of the unknown value** | Report a proven mismatch early. Preserve suggestions for a surviving fallback. | Rust's invariant writable targets are analogous. This proposal must also account for runtime alternatives. | Reuse exclusion and placement checks. No extra shapes or property reads. | Require every placement of the last candidate to fail without the proposed key. Keep checks on live arguments. | **Adopt.** An unresolved value on its own is no reason to reject. |
 
+## A numeric result with a direct input
+
+A result can also fix an unconstrained parameter when a direct argument receives it. In `read<T: type>(key: Composite.<{ x: T }>, tag: T): T`, an independent `uint8` result makes the tag a byte destination before numeric defaulting. The key still needs a unique independent destination. See [numeric result inference](numeric-generic-overloads.md#when-the-result-fixes-the-numeric-type) for the call, the ranking decision and the distinction between an integer literal and an evaluated Number.
+
 ## Matching a nested declared result
 
 ```js

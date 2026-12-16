@@ -285,6 +285,8 @@ A published returned signature also retains captured dependencies through generi
 
 #### Direct and nested evidence in a call
 
+For a declared result `T`, an [independent numeric destination](numeric-generic-overloads.md#when-the-result-fixes-the-numeric-type) can fix an unconstrained `T` even with a direct input. Given `function id<T: type>(x: T): T { return x; }`, the call in `const b: uint8 = id(2)` binds `T` to `uint8`. An unrelated Boolean overload leaves the answer unchanged. Without the destination, `id(2)` still takes the Number default. Explicit arguments take priority and an invariant location must agree with the binding.
+
 For a function with a [declared data result](dependent-overload-inputs.md#matching-a-nested-declared-result), a closed expectation can supply several parameters together. Match object fields by key, tuple elements by index, arrays by extent and element, and Composite types by shape. Substitute the proposed bindings and check that they reproduce the whole construction. If they do, keep them fixed while inferring the other parameters. Each overload does this independently.
 
 A direct occurrence has the form `x: T`. A nested occurrence mentions `T` inside another type, such as `key: Composite.<{ x: T }>`. Keep explicit arguments and independently established result bindings. A direct borrow with a known storage contract requires that exact type. For each remaining parameter, combine all direct by-value contributions. Check nested uses against that binding. Structural inference can still supply a different parameter or infer `T` when there is no direct evidence. Argument evaluation stays in source order. Run each call below separately, since a rejected call can prevent the entire script from starting.

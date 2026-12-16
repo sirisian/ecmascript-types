@@ -16,6 +16,91 @@ At the first call, the written integer target can use the source digits. The dir
 
 The same distinction applies to a smaller number. With a uint8 overload, a visible call with the eligible constant expression `2 + 1` takes uint8. A variable declared `number`, an immutable alias of that variable, a getter yielding Number, and a function returning Number all take the generic path in this pair. For a source value outside uint8, such as `256`, the generic overload accepts Number. A contextual result can also change which candidates are viable. When the generic returns `T` and the uint8 overload returns an unrelated class, a Number destination for `pick(3)` selects the generic and the class destination selects the concrete overload. A shared direct default contributes no concrete numeric preference. At another position accepting uint8 in one candidate and float32 in the other, the existing literal ranking still selects float32 for `1`.
 
+## When the result fixes the numeric type
+
+```js
+function read<T: type>(key: Composite.<{ x: T }>, tag: T): T {
+  return key.x;
+}
+function read(key: Composite.<{ x: uint16 }>, tag: boolean): boolean {
+  return false;
+}
+
+const y: uint8 = read(Composite({ x: 300 }), 2);
+String(y); // "44"
+```
+
+The caller asks for a byte. The first declaration returns its own unconstrained `T`, so this candidate has a destination for both `tag` and `key.x`. The literal 2 fits the byte parameter. The other overload cannot take this call. Now the [fresh key](contextual-composite-creation.md#which-overload-can-supply-the-shape) has a unique destination. Its field converts once, producing 44. Writing 300 **as the tag** would fail the direct argument check. Removing the other declaration or reversing the two declarations leaves the answer unchanged.
+
+Apply this rule to a declared result that is the declaration's own ordinary, non-variadic type parameter of arity zero. Resolve aliases. Keep any explicit binding first. The expectation must independently determine one inhabited numeric type with its arguments fixed. This covers `number`, `bigint`, fixed-width integers, binary and decimal floating-point, rational and complex types. A [scalar constraint](dependent-overload-inputs.md#using-the-result-to-type-a-key) has its own exact-domain rule. A [structured result](dependent-overload-inputs.md#matching-a-nested-declared-result) must match its whole construction. An inferred return, a singleton or a choice of widths supplies no direct numeric binding by this rule.
+
+Check every occurrence against the binding before allowing a candidate to win. A read of an annotated Number keeps that domain through an alias or a getter. An existing key keeps its shape. A `ref` requires the invariant location type and the usual permission and liveness checks at use. Another argument can invalidate a borrowed element. A competing fallback can prevent a fresh key from acquiring a shape. No default, predicate or getter is run to obtain the binding. The actual callee, placement and arguments still determine dispatch.
+
+### What type should the caller see?
+
+| Direction | Editing and failure cost | Prior art and limits | Production engine | Type and reference checks | Other effects and decision |
+| --- | --- | --- | --- | --- | --- |
+| Always join the inputs first | A byte suggestion disappears when a sibling is added. The caller has to spell the type twice. | [C# method inference](https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/generics/generic-methods) relies on arguments. C# lacks this runtime construction step. | Few result-dependent variants, but loses an available width for the field layout. | Preserves established inputs and borrow checks. A fitting literal defaults too early. | Reject for a confirmed destination. Keep the join for unbound inputs. |
+| Wait for a winner or retry after failure | Completion cannot show the field when it is being written. A failure can move to runtime. | Rust has no analogous runtime overload retry. | A second dispatch or a replacement allocation complicates inline caches. | A late choice cannot justify earlier construction, iterator effects or a borrow. | Reject because evaluation order is observable. |
+| Let any compatible result view choose `T` | A union, base type or hidden member can change what the body observes. | Rust distinguishes subtyping and equality. This language also has mutable structural views. | Multiple instantiations per layout make a site more polymorphic. | Compatibility does not identify one representation or establish invariant storage. | Reject. This would silently choose among several solutions. |
+| **Fix one independently known numeric type before defaulting** | Offer the actual width. Report a bad tag at the argument. | [Rust integer expressions](https://doc.rust-lang.org/reference/expressions/literal-expr.html#integer-literal-expressions) take an inferred type before fallback. Rust defaults to `i32` and has no erased JS call. | Reuse the known type and existing range guards. Keep one shape for each confirmed construction. | Test every source separately. Preserve direct joins elsewhere and check live locations at use. | **Choose this rule.** It agrees with an explicit application and with a matching result wrapper. |
+
+### How should a confirmed parameter rank?
+
+```js
+function pick<T: type>(v: T): T { return v; }
+function pick(v: uint8): number { return 7; }
+
+const a: number = pick(2); // 7
+const n: number = 2;
+const b: number = pick(n); // 2
+```
+
+For `a`, the parameter written as `T` receives an eligible literal as Number. It keeps literal rank. Only the second declaration wrote a concrete parameter, so it wins the tie. For `b`, the generic receives an established Number exactly. A result binding gives no extra preference in the numeric ordering. Other positions can still break a tie.
+
+| Direction | Editing and failure cost | Prior art and limits | Production engine | Type and reference checks | Other effects and decision |
+| --- | --- | --- | --- | --- | --- |
+| Give the inferred Number an exact match on a source literal | Adding an annotation silently changes the selected body. | Rust can fix a literal's type but does not rank runtime overloads. | A special fast path splits otherwise equivalent numeric calls. | Conflates a default or inferred destination with an established argument. No borrow benefit. | Reject. The first call above would produce 2. |
+| Treat the inferred target as a written numeric preference | Completion can favor a different width just because the result is annotated. | C# ranks applicable members statically. Its method inference has different inputs. | More ranking keys for equivalent declarations. | Substitution would manufacture specificity. Reference obligations still apply. | Reject. A generic could acquire the priority of a written parameter. |
+| **Rank the actual match and retain the declaration** | Show the instantiated type and the winning written signature. | Rust's [contextual collection](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.collect) illustrates inference. The tie rule belongs to this proposal. | Reuse the existing rank and original parameter descriptor. No new shape or cache key. | Keep literal and established values separate. Preserve the original reference mode. | **Choose this rule.** It also handles a concrete rival in either order. |
+
+### Which integer reaches bigint?
+
+```js
+function keep<T: type>(v: T): T { return v; }
+function keep(v: boolean): boolean { return false; }
+const hidden: any = keep;
+const a: bigint = keep(9007199254740993);   // 9007199254740993n
+const b: bigint = hidden(9007199254740993); // 9007199254740992n
+```
+
+A written `bigint` parameter has the same fit test. At a checked source occurrence, use the mathematical value of the eligible literal. At an erased call, use the actual Number. An integer-valued Number beyond the safe range still represents one integer exactly. An erased call cannot recover the original spelling. A fraction, infinity or NaN fails that test. A visible read of an annotated Number has no literal eligibility.
+
+| Direction | Editing and failure cost | Prior art and limits | Production engine | Type and reference checks | Other effects and decision |
+| --- | --- | --- | --- | --- | --- |
+| Require a BigInt argument for all overloads | A previously accepted integer needs a suffix after an unrelated overload is added. | Rust has no built-in arbitrary precision integer literal destination. | A tag guard is cheap and needs no shape change. | Disagrees with the direct parameter and existing numeric boundary. | Reject. It breaks substitutability of a single declaration. |
+| Limit every path to safe integers or evaluate every literal as Number | Either reject exact large integers or silently round visible source digits. | JS Number arithmetic rounds. Rust infers integer literals before fallback. | One guard is cheap, but discards source information already available. | Fails either exact literal construction or the integer-valued dynamic boundary. | Reject both shortcuts. Neither preserves the two examples. |
+| **Test source and evaluated values at their own boundaries** | Display the visible target and warn about precision loss at erasure. An explicit construction preserves digits. | JS `BigInt` accepts integral Numbers. Rust's compile-time context only models the source side. | Use existing source parsing and a cached integrality test. No conversion of losing candidates or new object shape. | Check finite integrality dynamically. Keep fixed domains and all reference checks. | **Choose this rule.** Each occurrence is evaluated once and only the selected parameter constructs a value. |
+
+### Where does a written bigint parameter rank?
+
+```js
+function pick(x: uint8): string { return "byte"; }
+function pick(x: bigint): string { return "big"; }
+pick(2);   // "byte"
+pick(2n);  // "big"
+pick(300); // "big"
+```
+
+An integer literal that can take both written types prefers the other numeric destination over `bigint`. The rule applies at a tie on numeric adaptation. Fit comes first. A BigInt already matches `bigint` exactly. An inferred direct `T` still supplies no written preference. The comparison is pointwise, so `(bigint, uint8)` and `(uint8, bigint)` remain ambiguous on `(2, 3)`. A real literal can initialize the real component of a complex value. Giving `bigint` a fallback position leaves the relative order of complex and other existing destinations unchanged.
+
+| Direction | Editing and failure cost | Prior art and limits | Production engine | Type and reference checks | Other effects and decision |
+| --- | --- | --- | --- | --- | --- |
+| Keep `bigint` unranked | Adding a viable target makes calls such as `pick(2)` ambiguous. Completion must ask for a cast. | Rust can infer a fixed width but has no competing built-in BigInt type. | No new comparison, more sites need explicit disambiguation. | Both candidates fit. Ambiguity preserves safety but loses useful existing winners. | Reject. Eight working calls in the comparison became ambiguous. |
+| Prefer arbitrary precision over all other numeric targets or treat it as the widest integer | A small constant can unexpectedly invoke the BigInt body. | Rust's default integer has fixed width. A JavaScript BigInt suffix expresses the choice explicitly. | More BigInt calls and potentially more heap allocations and polymorphic result sites. | Both routes can be valid. Width alone cannot justify changing the selected domain. | Reject both priorities. They redirect existing fixed-width calls. |
+| Place `bigint` after fixed-width integers and before rationals | Integers continue to work, but rational calls change body and complex calls can become ambiguous. | The existing table covers bounded integers. Rust has no corresponding rational order. | A scalar rank is cheap. Existing rational specializations lose calls. | Legal values can still acquire different domains. This cannot resolve a tie with an unranked complex destination. | Reject because it changes observable calls without an explicit request. |
+| **Use `bigint` as the fallback among written numeric destinations** | Offer the previous destination when it fits. Suggest `2n` to request BigInt. | JavaScript already distinguishes `2` and `2n`. Rust suffixes similarly select a domain, with different fallback rules. | Two type tags suffice. Existing shapes and inline caches remain usable. | Check fit before ranking. Keep exact matches, independent positions, invariant locations and liveness intact. | **Choose this rule.** A new viable destination no longer displaces an existing winner on the same literal. |
+
 ## When an inferred result becomes a public promise
 
 ```js
