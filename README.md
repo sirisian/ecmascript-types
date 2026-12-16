@@ -1510,6 +1510,8 @@ The standard library is overloaded for the value types, so nothing in it forces 
 
 For a literal that fits multiple written numeric parameters, `number` keeps the ordinary Number behavior. The order among the ranked value types is `float64`, `float128/32/16`, `decimal128/64/32`, unsigned integers, signed integers, then rationals. Each integer family prefers wider widths. A [written `bigint` destination](numeric-generic-overloads.md#where-does-a-written-bigint-parameter-rank) is a fallback to any other fitting numeric destination at the same literal rank. For `uint8` and `bigint` overloads, `2` chooses `uint8`, `300` chooses `bigint`, and `2n` matches `bigint` exactly. The rule applies to literals. Established domains keep their ordinary matches.
 
+A [conditional argument](numeric-generic-overloads.md#when-the-argument-chooses-a-value) must fit as a whole. With a `uint8` overload and a catch-all, `pick(c ? 2 : 3)` selects the byte overload and `pick(c ? 2 : 256)` selects the catch-all even when `c` is true. A union parameter can admit the two operands through different members. [BigInt constants](numeric-generic-overloads.md#which-bigints-can-adapt) use their exact integer for range checks and round once at a floating-point destination.
+
 <!-- run -->
 ```js
 function f(a: float32) {}
