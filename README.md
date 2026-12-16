@@ -2997,6 +2997,8 @@ These are two of the forms a comparison overloads to; the wide ```boolean32x4```
 
 Named parameters are a compact way to skip default parameters.
 
+A spread can leave the overload undecided while every possible declaration still receives a written argument as `uint64`. In that case the literal keeps its exact digits. See [numeric arguments beside a spread](argument-spread-routing.md#numeric-arguments-beside-a-spread) for positional arguments that can move, whole-expression checks and replacement by getters or iterators.
+
 Object-spread arguments choose their protocol from the evaluated value, including when that value comes from a variable. A callable iterator supplies positional arguments; otherwise a nullish iterator hook on an object selects its own enumerable String-keyed properties as names. See [argument spread routing](argument-spread-routing.md) for once-only lookup, mutation order, failure precedence, and the retained design alternatives.
 
 ```js
