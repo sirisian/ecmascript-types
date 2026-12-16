@@ -149,6 +149,36 @@ Rebuilding a reflection preserves the source contract through the `constructCont
 
 Sources for these comparisons include the Rust Reference on closure types, the TypeScript handbook on construct signatures and ECMAScript's intrinsic construction order. [Rust closures](https://doc.rust-lang.org/reference/types/closure.html) · [TypeScript construct signatures](https://www.typescriptlang.org/docs/handbook/2/functions.html#construct-signatures) · [Reflect.construct](https://tc39.es/ecma262/multipage/reflection.html#sec-reflect.construct)
 
+#### Returning a function that accepts a constructor
+
+```js
+function make(limit) {
+  type K = { new(n: number): object where n > limit };
+  return (k: K, n) => new k(n);
+}
+function Body(n) {}
+const low = make(1), high = make(3);
+low(Body, 2);  // constructs once
+high(Body, 2); // throws TypeError before entering Body
+```
+
+Signature help for both functions shows the same label and parameter type. Each function still uses its own `limit`. Writing the construct signature inline, naming the returned function, or saving it in an immutable binding preserves that behavior. A later assignment to the captured `limit` is visible to its predicate. No constructor or predicate runs just because the function leaves `make`, passes another result check or is reflected.
+
+Keep the checked declaration context with the particular result that supplied it. A function literal supplies the declaration and environment of that creation. A reference to a local function declaration can do so when it still denotes that declaration's function in this activation. A replacement has to satisfy the existing destination. For a conditional or a replacing `finally`, use the contribution that actually exits. For an iterator, use the result of the actual value read. An immutable binding retains its own checked contract only after initialization succeeds.
+
+Apply [callable correspondence](overloaded-result-dependencies.md) inside call and construct slots, including independently inherited families. Complete a missing predicate context only for the corresponding declaration and application. In `type K<N: uint8> = { new(n: uint8): object where n > N }`, the argument is visible only in the predicate. A result checked against `K.<1>` cannot supply the missing context of `K.<3>` just because the signatures have identical labels and parameter types. This rule determines what may complete a dependency. Admission still uses ordinary callable compatibility, including its existing predicate implication rules.
+
+| Direction | Signature help and cost of a wrong guess | Prior art and limits | Production cost | Correctness and reference liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Erase the contract on escape or require an untyped result | Loses a useful constructor parameter and defers errors to the body. | Rust can hide a concrete type behind a bound that still promises operations. | Cheap at return, fewer facts for later calls. | Loses obligations and cannot establish a reference's validity. | Reject. Keep explicit erasure available. |
+| Reject every such escape | A local alias can make an otherwise usable function impossible to return. | Rust can reject an escaping borrow. An ordinary captured number has no such restriction. | A static restriction avoids runtime tracking. | Rejects valid captures even when no borrowed storage escapes. | Reject. Apply the usual escape rules. |
+| Use predicate spelling, declaration alone or the receiving scope | Identical displays hide a difference in behavior. A caller's shadowing name could change a check. | Rust distinguishes closure expressions. One expression can still create values with different captured state. | Small cache keys conflate applications and activations. | Can change private names or generic bounds. Equal text establishes no location identity. | Reject. The two calls above distinguish this case. |
+| Snapshot values or try the predicate while returning | The user can see a getter or exception before supplying any constructor. | Rust supports captures by value. JavaScript can keep a live binding. | Extra reads and user calls can invalidate code and shape guards. | Freezes mutable inputs or observes effects early. No future argument location exists yet. | Reject both. |
+| Derive the target from whichever function arrives | A wrong replacement can silently change a promised bound. | A Rust function pointer type constrains replacements independently of their values. | Pollutes a stable site with candidate-dependent guards. | Lets a candidate establish its own obligations and may lose a reference mode. | Reject. Written and completed targets remain authoritative. |
+| **Retain matching checked declarations and their environments** | Keeps signature help and reports a bad construction at use. | Rust separates closure code from captured places. This proposal additionally reifies predicate identity. | Share signature structure and guard the relevant activation and applied arguments. No extra public properties or constructor shapes. | Retains the live environment and preserves modes. Recheck a borrowed location at each required use. | **Adopt.** Preserves control flow, reflection and overload selection. |
+
+[Rust closure capture](https://doc.rust-lang.org/reference/types/closure.html) · [Rust function pointer types](https://doc.rust-lang.org/reference/types/function-pointer.html) · [ECMAScript function objects](https://tc39.es/ecma262/multipage/ordinary-and-exotic-objects-behaviours.html#sec-ecmascript-function-objects)
+
 ### Forwarding a constructor through a native adapter
 
 A construct signature belongs to a particular use of a constructor value. Two consumers can borrow the same constructor under different signatures. Each invocation below can be evaluated independently. It calls `Build` once and checks that the returned object is an instance of `Result`.
