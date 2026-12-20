@@ -27,6 +27,10 @@ config.port; // uint16, already range-checked by the type itself
 
 After converting the input to text, the parser checks the complete document's syntax before running any schema conversion, initializer or validation hook. Each field then crosses its declared type boundary. Metadata constraints apply to the converted field, and the completed object is checked against its `where` clause. The integer type itself constrains `port`, so supplying `65536` for this `uint16` field is a TypeError.
 
+When the schema builds a fresh ordinary structural object, retain the declared storage type for each supplied or defaulted data property. Retain [index signatures](index-domains.md) even on an empty result. A later insertion through an alias must satisfy them. Publish the retained types after construction succeeds without rereading the result or repeating validation. Ordinary untyped parsing keeps its usual behavior.
+
+An object intersection that canonicalizes to a single shape uses the ordinary object conversion. An [intersection that must retain separate arms](index-domains.md#when-can-object-intersections-merge) still has no typed JSON conversion. For example, a named exception in one arm cannot cancel a conflicting requirement in another arm when JSON supplies an enumerable own field. The parser rejects a remaining intersection target even if the document omits that field.
+
 ### Value mapping
 
 JSON has six value forms and each maps onto the type system directly. An object maps to an interface, type literal, or class; an array maps to `[].<T>`, to `[N].<T>` (the length must equal `N` or it's a TypeError), or to a tuple type, whose positions type the elements one by one and one of whose admitted lengths the array's length must be; a string maps to `string` and runs any `StringBounds` metadata; `true`/`false` map to `boolean`; `null` maps to a nullable union member; and an absent property maps to an optional `?` member. Anything else is a TypeError.

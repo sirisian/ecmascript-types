@@ -348,7 +348,7 @@ type AB = A & B;
 function f(o: AB) {} // o.a and o.b are both required
 ```
 
-Members sharing a name are not a special case. An intersection of object types **is** an object type, and a name more than one of them declares takes the intersection of the types they give it — the member has to satisfy each arm at once, and that is what an intersection of those types means:
+An intersection of object types normally merges into one object type. A shared name takes the intersection of its declared types, since the value must satisfy every arm. Keep the arms separate where a named exception would erase another arm’s [index signature for the same key](index-domains.md#when-can-object-intersections-merge).
 
 ```js
 type Both = { a: uint32 } & { b: string };  // One object type: { a: uint32, b: string }
@@ -2463,7 +2463,7 @@ g({ a: 'a' });
 
 An index signature whose key depends on a generic argument retains the key-domain obligation. Once substitution closes that domain, it must be `string`, `symbol`, `uint32`, or a union of those types, including in nested aliases and interfaces. Accepting the argument under `K: type` does not validate every use of `K` in the resulting type.
 
-A computed read with a statically established finite set of keys joins the ordinary exact-key read contracts. Named properties take precedence over index signatures, including named exceptions with different types. Unknown alternatives and general non-finite key domains remain dynamic. This establishes no new property-existence guarantee and executes no key or getter.
+A computed read with a statically established finite set of keys joins the ordinary exact-key read contracts. Named properties take precedence over index signatures, including named exceptions with different types. A finite read governed by signatures includes `undefined` unless independent evidence establishes presence, as for a definitely supplied data property of a directly annotated `const` literal. A missing read does not widen the write or reference contract. Unknown alternatives and general non-finite key domains remain dynamic. The judgment executes no key or getter.
 
 An established current key fact counts here: after `let k: string = "n"`, `o[k]` selects the known `n` contract until the fact is invalidated. The declared `string` storage contract remains unchanged. [Comparison participation and current flow facts](comparison-participation.md) also explains why an initialized union differs from a broad parameter and why a `String(...)` wrapper does not exempt a disjoint strict comparison.
 
@@ -2497,6 +2497,10 @@ interface Sparse {
   [index: uint32]: float32;
 }
 ```
+
+A `uint32` signature covers the canonical decimal String keys `"0"` through `"4294967295"`. Numeric `-0` selects `"0"`. The Strings `"-0"`, `"01"` and `"4294967296"` remain separate keys. A named member takes precedence within its shape. Every other matching signature contributes to the same value contract.
+
+An ordinary object keeps the signatures it acquires at a successful typed boundary, even when it starts empty. A matching property must satisfy them when it first becomes own and enumerable, including through a dynamic alias. A membership query alone leaves storage unchanged. See [Index signatures and property definitions](index-domains.md).
 
 The inline form appears throughout the extended documents as ```{ [key: string]: any }``` for JSON-shaped data. An index signature types possible properties; it does not make an object array-like or iterable on its own.
 
