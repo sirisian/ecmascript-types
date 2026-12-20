@@ -154,6 +154,31 @@ A declaration alone performs no admission. In `function g(x: ns.C) { f(x); }`, *
 
 See `enforcement/loop-capture-order.test.mts` in the engine for paired type, dispatch, diagnostic, receiving-check and reference controls.
 
+### When a generator reads a global function
+
+A generator call creates an iterator. Execution can reach the same global name for the first time much later, or read it again after arbitrary code runs between two resumptions.
+
+```js
+function f(): uint8 { return 1; }
+const saved = f;
+function* g(a: uint32) { yield f(); yield saved(); }
+const it = g(1);
+globalThis.f = () => "changed";
+it.next().value; // "changed"
+it.next().value; // 1
+```
+
+For a generator with only the first yield, a checker without proof covering the deferred read must allow an unknown yield. With only the second yield, the stable initializer supplies `uint8`. Moving `const saved = f` into the generator before its first yield moves the read to the first resumption. An explicit yield annotation still checks the value at yield. A body that falls through contributes `undefined` to the completion type independently of the yield type.
+
+| Direction | Editor behavior and wrong guesses | Prior art and limits | Production cost | Contract and liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Use the global declaration unconditionally | A numeric suggestion can lead to an unexpected string on the first read. | A Rust function item identifies a function statically. A Script-global property is replaceable. | Cheap but unsound specialization. | Misses writes even before the first resumption. | Reject the stale type. |
+| Guard the global only at iterator creation | A precise suggestion can already be wrong at the first `next()`. | A Rust iterator can own an input from creation. This code reads a live global later. | An inline cache guard at creation misses later invalidations. | Cannot prove the later value or a reference's continued liveness. | Reject the misplaced guard. |
+| Forget every call result in a generator | Even saved functions lose their item completions. | Rust iterators specify an associated item type. Dynamic calls need separate analysis here. | Discards stable specialization opportunities. | Conservative but loses established contracts and early errors. | Reject the blanket loss of precision. |
+| **Judge each read where it executes** | A stable helper keeps its inferred yield. A direct global read advertises uncertainty unless proved stable. | Rust iterators can retain captured inputs across calls to `next`. Their static item type does not model replacement of a JavaScript property. | Reuse guards for stable captures. Invalidate a global load at the actual read or guard its dependencies across suspension. No iterator shape change. | Account for every resumption. Retain yield admission and recheck borrowed locations at use. | **Adopt.** Exercise stable inference and deferred mutation separately. |
+
+[Rust Iterator](https://doc.rust-lang.org/std/iter/trait.Iterator.html) · [ECMAScript generator objects](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#sec-generator-objects)
+
 ## Decision 4: how should evidence cross source boundaries?
 
 | Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness | Other / decision |

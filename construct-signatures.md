@@ -179,6 +179,43 @@ Apply [callable correspondence](overloaded-result-dependencies.md) inside call a
 
 [Rust closure capture](https://doc.rust-lang.org/reference/types/closure.html) · [Rust function pointer types](https://doc.rust-lang.org/reference/types/function-pointer.html) · [ECMAScript function objects](https://tc39.es/ecma262/multipage/ordinary-and-exotic-objects-behaviours.html#sec-ecmascript-function-objects)
 
+#### Replacing a local function with an inferred result
+
+`local` has two roles in this example. Its body publishes an inferred `object` result. The binding can also receive another function, so a read after a possible write can promise only the declaration's written contract.
+
+```js
+let first;
+function make(limit) {
+  function local(k: { new(n: number): object where n > limit }, n) {
+    return new k(n);
+  }
+  if (first) local = first;
+  else first = local;
+  return local;
+}
+
+function Body(n) {}
+const low = make(1); // succeeds
+low(Body, 2);        // enters Body
+make(3);             // TypeError at the factory return
+```
+
+The first return still denotes this call's `local`. Its signature supplies the missing environment for `n > limit`. For this comparison alone, leave out the publication omitted by the binding. Every other part of the signature must correspond exactly. The second call attempts to return the first call's function. The assignment cannot supply the missing predicate environment for the second activation. Even `make(1)` a second time would have this problem. Writing `: object` on `local` gives both sides an explicit result to compare and preserves the two outcomes.
+
+Each value read has its own evidence. Inserting `const saved = local;` before the `if` and returning `saved` lets both factories succeed. Calling the second function with `(Body, 2)` then fails **before** entering `Body`. Moving the copy after the `if` restores the rejection at the second return. An earlier loop iteration, a closure or a writable reference can make a textually later write relevant to the read. A later assignment in a normally completing `finally` leaves the pending value intact. A return in `finally` supplies its own value.
+
+Use that same rule for a selected conditional arm, a fresh data property and a fresh array element. In `{ run: local, run: other }` the second definition replaces the first contribution, including when the initializer is an anonymous function that receives a name. Apply the ordinary aggregate checks. A checked copy can carry the verified origin, while explicit erasure to `any` carries no such proof. Reading or returning a function never establishes that a borrowed argument will still be live when a constructor or postcondition uses it.
+
+| Direction | Editor behavior and cost of a wrong guess | Prior art and limits | Production cost | Contract and liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Require a written result for escape | An otherwise valid first return fails with no change in parameter help. | Rust functions generally spell out a non-unit result. This proposal already supports inference here. | No added checks. | Rejects the original without improving reference safety. | Reject the unrelated annotation requirement. |
+| Publish the original result on every later read | Completion can promise the old result after a replacement. | Rust function items have stable identity. JavaScript bindings can change occupants. | Fast call sites would depend on an invalid assumption. | Can give consumers a stale result or reference contract. | Reject the unsound promise. |
+| Drop every result or use ordinary assignability for correspondence | Signature help hides which mismatches matter. A bad match may fail only at use. | Rust permits specific function item coercions at a compatible signature. | A cheaper comparison can attach the wrong environment to optimized code. | Weakens written results, generic obligations or reference modes. | Reject the loss of exact correspondence. |
+| Expose separate public signatures for the binding and creator | Two suggestions describe one call, leaving the user to guess the active result. | Rust distinguishes function items and pointers, with no mutable predicate environment here. | Extra alias tracking and inline cache variants. | Can preserve both descriptions with independent provenance. Liveness still needs a use-time check. | Reject the extra public contract. |
+| **Compare the verified creator in this binding's view** | Stable copies keep useful result help. A substituted function fails at the first incompatible boundary. | Rust's expected pointer type illustrates a change of view. Captured JavaScript predicates also need the correct activation. | Share signature shape. Guard the declaration, application and environment only where needed. No new properties on user objects. | Omit just the identified unwritten result. Keep written `any`, modes, defaults, narrowing and every ordinary admission and liveness check. | **Adopt.** The proof belongs to the contribution. Reflection and function identity stay unchanged. |
+
+[Rust function items](https://doc.rust-lang.org/reference/types/function-item.html) · [Rust function pointers](https://doc.rust-lang.org/reference/types/function-pointer.html) · [Rust closure captures](https://doc.rust-lang.org/reference/types/closure.html)
+
 ### Forwarding a constructor through a native adapter
 
 A construct signature belongs to a particular use of a constructor value. Two consumers can borrow the same constructor under different signatures. Each invocation below can be evaluated independently. It calls `Build` once and checks that the returned object is an instance of `Result`.
