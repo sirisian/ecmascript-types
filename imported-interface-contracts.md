@@ -44,6 +44,33 @@ If a local subclass extends an imported class, the member list available before 
 | Resolve producer members by name in the importer | Adding a local class can silently redirect a result type. | Rust imports preserve the target item. | Adds repeated consumer lookups and context-dependent cache entries. | Substitutes unrelated declarations and may use unavailable bindings. | Reject. Names do not establish family identity. |
 | Complete producer member descriptions and test the receiving position | Completion follows the declared result. A wrong result fails before a call. | Rust illustrates resolved item identity. Structural receipt adds a second, narrower judgment. | Share the existing walk for the instance and its contracts. No extra receiver shapes or inline-cache cases. | Preserves family identity, runtime admission and reference checks. | **Recommend.** Keep this independent of [declared refinement](nominal-interface-refinement.md). |
 
+## Symbol keys across modules
+
+```js
+// dep
+export const k = Symbol("m");
+export interface View { [k](): string; }
+export interface Alt  { [k](): string; }
+export class Box<T: type> implements View {}
+
+// main
+import { Box, Alt, k as get } from "dep";
+partial class Box { [get](): string { return "ok"; } }
+const b: Alt = new Box.<uint8>();
+if (b[get]() !== "ok") throw new Error("dispatch");
+```
+
+The class promises `View`. Its public method supplies `Alt` at this by-value boundary. Removing the partial leaves the promise and removes the evidence for `Alt`. The same reasoning applies if the promise is optional. A static method, a protected method and a partial restricted to `Box.<string>` cannot supply the missing public instance method of `Box.<uint8>`.
+
+A [computed interface key](symbol-binding-identity.md#imported-keys-in-interface-declarations) keeps its binding origin. Complete each contribution in its own environment, including a partial from a dependency. Check inherited contributions at the actual base arguments. Preserve independent errors while a key is pending. For example, if `Alt` also requires `size(): number` and `Box` lacks it, the missing String key can be diagnosed at link time. Complete the dependent comparison before entry with the actual Symbol, member kind, result, parameter modes and write permissions. This leaves registration order, nominal relationships and reference lifetimes unchanged.
+
+| Direction | Editor behavior and wrong guesses | Prior art and limits | Engine, shapes and caches | Type and reference safety | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Count the first interface's promise as a definition | Completion offers an unimplemented method through `Alt`. | Rust requires implementations for non-default trait items. JS also has optional members. | A promised method provides no callable slot for an inline cache. | Accepts missing implementations and can hide a wrong mode. | Reject because the promise alone cannot supply the method. |
+| Compare incomplete shapes at link time and reject missing keys | Moving the same method to a sibling module breaks the assignment. | Rust resolves imported items before checking. JS values can become available later. | Cheap comparison loses valid stable-key optimizations. | Treats an unsettled contribution as absent. | Reject because extraction changes admission. |
+| Delay the entire assignment or treat matching shapes as nominally equal | A known typo surfaces late, or an editor offers writes that are unsafe through an alias. | Rust trait identity is nominal. Structural receipt here is narrower than general substitutability. | Needs broad invalidation or dynamic checking. | Can delay an independent failure or widen a writable reference. | Reject both consequences. |
+| **Keep the unsettled comparison and complete each owner's keys** | Suggest actual public members. Diagnose a known missing sibling immediately. | [Rust trait implementations](https://doc.rust-lang.org/reference/items/implementations.html) motivate checking real items. JS adds identity at module evaluation. | Retain the contribution and application. Cache the completed shape per environment with the real key. | Excludes promises and checks every relevant contract without extending a borrow. | **Choose this.** Resolve only applicable contributions and preserve by-value receipt. |
+
 ## Requirements and directions
 
 A valid solution preserves declaration identity, generic parameter names and ordering, source-scoped defaults and constraints, independently checked member contracts, ordinary module order and the distinction between a Type Object's value type and the type it denotes. It grants no initialization, reference permission or liveness proof.
