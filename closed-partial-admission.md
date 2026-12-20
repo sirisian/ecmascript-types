@@ -55,9 +55,37 @@ Without the partial, application fails for the missing required method. With it 
 | Ignore all collisions for classes with an interface claim | Silent replacement makes completion depend on extension order. | Neither comparison supports unchecked overlapping implementations. | Invalidates code and cache assumptions. | Allows real duplicate declarations and changes ordinary extension rules. | Reject. |
 | Track which lookup entries are interface-only and replace them with actual contributions | Users can implement promised members; real duplicate declarations still fail. | Preserves the distinction between requirements and declarations. | Small internal key metadata alongside existing type summaries; no public object shape changes. | Retains member presence, capability, actual collision rules and independent liveness. | Recommend. |
 
-This metadata belongs to a particular nominal description. It must travel with its inherited lookup shape and with forward-record completion. Repeating a merge starts from the same original shape and original lookup provenance, then applies the current contributions; it must not turn an earlier synthetic entry into a real collision or retain stale proof after a new contribution.
+Keep this information with the class member through inheritance and completion of forward references. Start each merge with the original class description, then apply the current contributions for that application. A partial adds no instance storage.
 
-Static and instance namespaces remain distinct. Actual members from the primary, inherited shape and other applicable partials retain the existing collision rules. A partial adds no instance storage. Computed keys use their ordinary evaluation point and are not re-executed for interface proof.
+### Imported Symbol keys
+
+```js
+// producer
+export const key = Symbol("get");
+export interface Has { [key](): string; }
+export class E<T: type> implements Has {}
+
+// consumer
+import { E, Has, key as label } from "producer";
+partial class E { [label](): string { return "ok"; } }
+const e: Has = new E.<uint8>();
+e[label](); // "ok"
+```
+
+Completion can offer `[label]()` on `e` because `Has` promises that method. The class still needs an implementation. When the producer's key becomes known, its lookup entry still describes a promise. The first matching partial supplies the method. The same distinction matters when checking a value against a second interface with the same members. Only a real public member can supply structural evidence there.
+
+A re-export or an immutable alias of the same Symbol reaches the same key. A second applicable partial using that key on the same side collides. A fresh `Symbol("get")` is a different key even if both descriptions look identical in a diagnostic. A static method occupies a different slot. Neither one fulfills the instance requirement. Evaluate a computed name at its ordinary evaluation point and use its result for verification.
+
+A [method inherited from a base class](partial-member-ownership.md) can already meet the contract. A compatible first own method can still be installed on the subclass prototype. A saved function keeps its original body, and a fresh lookup sees the new implementation.
+
+| Direction | Completion and cost of a wrong guess | Prior art and limits | Production cost | Correctness and liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Match by local spelling or Symbol description | Renaming an import breaks completion or suggests an unrelated method. | Rust imports can rename items. ECMAScript Symbols have independent identities. | String comparisons cannot reliably identify a cached property slot. | Equal descriptions can hide a missing method or select a different reference contract. | Reject because names lose identity. |
+| Make an exception for an unresolved key only at the duplicate check | A first implementation works, but a second interface can appear satisfied without a method. | A required Rust trait item still needs an implementation. Rust has no late partial registration. | One local test leaves separate checks to reconcile later. | A promised lookup can still escape as structural evidence. | Reject because the two judgments diverge. |
+| Keep a separate set of promised keys and translate it on every change of view | Can give the same completions if every translation succeeds. A missed translation reports a false duplicate. | Rust keeps obligations distinct from their implementations. It has no analogous runtime key translation. | Maintaining a second index adds per-application work but need not change instance shapes. | Sound if translation, substitution and replacement stay synchronized for every view. | Viable, but reject the redundant source of truth. |
+| **Keep the status on the member as its key resolves** | One completion survives aliases. Real duplicates fail at their declaration or application boundary. | Rust separates a requirement from an implementation. JavaScript also distinguishes a prototype's own descriptors from inherited ones. | One internal flag travels with the entry. Shapes and inline caches still use the actual key and placement. | Both checks see the same member. No extra key evaluation, reference read or proof of liveness occurs. | **Choose this approach.** Replacement updates the key and contract together. |
+
+The flag belongs to the checking description. It adds no reflected property and has no effect on type identity. Engines can represent the distinction differently if they preserve both judgments.
 
 ## Phases and failure state
 
