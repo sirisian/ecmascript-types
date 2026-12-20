@@ -4221,6 +4221,8 @@ An override may repeat or weaken an inherited entry condition. An override that 
 
 If a base promises a result greater than its argument, a child that widens the entry still owes that result on every accepted call. A result-only override keeps the inherited entry. An explicit guard on a result can limit the promise to a particular domain. [Inherited result obligations](inherited-result-obligations.md)
 
+A receiver declared `d: D` still supplies parameter types and labels for `d.n(2)`. If an ordinary write replaces `D.prototype.n` before lookup, the old function's `where` clause cannot reject that call. A write during argument evaluation comes too late to change the function already read. [Method lookup and entry predicates](method-predicate-lookup.md) covers saved methods, explicit signatures and live references.
+
 A base method can destructure `{v}` and promise `return > v` even when the child names the whole object. A missing fixed property is read before the child body. A child that already binds it under another name supplies its initialized local. [Inherited object-pattern bindings](inherited-pattern-bindings.md)
 
 For an inherited promise over `[, limit]`, a child can bind `[first]` or accept the whole iterable. Both obtain the limit from one traversal. A selected iterator finishes the required prefix before it closes. [Inherited iterator positions](inherited-iterator-positions.md)
