@@ -96,3 +96,22 @@ The type in `function make(): C` still denotes the declared class. Returning an 
 The portable fixtures compare the defining Script with later invocations, record body-entry counts and distinguish static diagnostics from runtime errors. They exercise erased and immutable aliases, independent construct signatures, a written nominal return, an inherited array constructor and replacement during argument evaluation. The latter invokes the original and replacement bodies once each. Rust's tuple structs provide a close item-constructor example, while a function pointer can hold different callable values with one signature. [ECMAScript EvaluateNew](https://tc39.es/ecma262/multipage/ecmascript-language-expressions.html#sec-evaluatenew) · [Rust struct expressions](https://doc.rust-lang.org/reference/expressions/struct-expr.html#tuple-struct-expression) · [Rust function pointer types](https://doc.rust-lang.org/reference/types/function-pointer.html)
 
 The direct-construction corpus adds 31 individual Scripts and 11 same-realm sequences. Engine base `10cc6434d8d5f7a7147d04c7930ec26966bd2163` meets 20 of their 42 expected outcomes. The revised checker meets all 42. Earlier negative fixtures for parameter binding, inherited constructors and abstract classes now establish their operand with a source invocation, immutable capture or block-local class. The contextual generic test likewise uses a block-local class so its truthiness assertion has a stable nominal result.
+
+## An explicit application in an unused function
+
+```js
+class C<T: type> { constructor(x: T) {} }
+function f() { new C.<uint8>("s"); }
+```
+
+The type argument tells the selected family what to substitute. It cannot choose that family. In a Script, the next Script could run `class R<T: type> { constructor(x: string) {} } C = R; f();` successfully. Writing `globalThis.C = R` instead leaves the lexical binding unchanged. Calling `f` then reaches the original constructor and throws a `TypeError`. Neither program requires an effect at definition time.
+
+In a Module with no writes to `C`, the unused body already gives an assignability error. The same holds for a Script that calls `f()` immediately, or captures `const Saved = C` before defining `f` and constructs through `Saved`. Moving that capture inside the delayed body reopens the question. A Module with an exported setter can also leave the read open.
+
+This difference extends to inherited entry predicates. With an established `D` and selected method, `new D().n(2)` can fail an inherited `where y > 3` before evaluation even if the override calls its argument `x`. A later Script can replace an open constructor or install a getter for `n`. Preserve ordinary lookup and check the entry obligations of the function actually called. A captured class alone provides no guarantee that every future property lookup selects the same function.
+
+| Direction | Completion and error cost | Prior art and limits | Production engine | Correctness and liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Treat explicit type arguments as a capture | Always suggests the initial constructor. Rejects a valid later family. | Rust item paths can identify a constructor. A JS lexical read observes the binding at execution. | A runtime guard on the constructor cannot justify an earlier rejection. | Applies the wrong parameter contracts after replacement. Captures no live location. | Reject. |
+| Wait for execution in every unused body | Permits later changes, but hides errors for stable captures and unwritten Module bindings. | JS evaluates on demand. Rust checks unused bodies with available types. | Saves a proof, loses opportunities to specialize stable calls. | Misses established obligations, including inherited entries. | Reject. |
+| Establish the operand at the read and keep explicit contracts independent | Show definite parameters for the capture or known invocation. An open read may still have a written construct signature. | [Rust function pointers](https://doc.rust-lang.org/reference/types/function-pointer.html) can retain a signature across values. JS supplies no such signature from a mutable binding alone. | Reuse the binding analysis. No instance shape or inline-cache changes. | Keeps application and entry checks at their established phases. Each invocation still checks the liveness of its references. | **Recommend.** Keep both the unused Script and the stable negative example in coverage. |

@@ -79,3 +79,24 @@ For example, `b.includes(1e-900, index)` on an erased receiver with `uint64` sto
 | Wait for a nonempty range or first match candidate | Bad inputs sometimes look like ordinary misses. | Lazy iterator predicates in Rust can skip work. Here the input is a parameter. | Saves a conversion on empty ranges. Adds a branch. | Moves failures past length, coercion or liveness checks. | Reject. Changes the observable order. |
 | Convert per slot or try every tuple representation | A search can match a different type depending on traversal direction. | A Rust slice has a single element type. A JS search uses one value. | Repeated conversions and potentially polymorphic inner loops. | Violates union admission and can change equality. | Reject. A search has no destination slot. |
 | **Take one argument at entry to the selected search** | A single signature predicts the input and a range error has a consistent point. | Rust suggests one typed value. JS supplies the traversal. | Specialize once outside the loop. Keep ordinary indexed load caches. | Preserves argument effects, range errors, existing reads and reference validity. | **Recommend.** Retain the difference between omission and an explicit start. |
+
+## A converted element and the selected operation
+
+```js
+let a: [].<uint8> = [(1 := uint8)];
+if (false) a.includes("s");
+```
+
+The element is a `uint8`. In a fresh realm with the original methods, forming that value from the numeral leaves the Array and its lookup path intact. An editor can show the element contract and flag the unreachable call, just as it can with an empty initializer. The same reasoning applies to a converted argument. The conversion still checks its own input. A `uint16` value used as the search argument retains its type even if the original numeral would have fit in `uint8`.
+
+An unrelated conversion matters too. In a previous Script, define a class whose converting constructor replaces `Array.prototype.includes`. Evaluating `(1 := Wrap)` between the declaration and the search now reaches the replacement. A getter resolving a type can change the lookup even during pre-evaluation. Source order alone cannot rule out that effect. The checker conservatively withholds the intrinsic judgment when such a conversion is unresolved in its source screen.
+
+Keep the two proofs separate. Establish the intrinsic numeric target at the conversion, then establish the receiver and the actual function at lookup. A prior Script can introduce a lexical binding or a getter for the type name. A write through an alias can replace the method. Checking may inspect engine-owned identities and ordinary descriptors without invoking getters. When evidence runs out, the selected function still checks its own contract at execution. A later argument cannot retroactively change an already selected function.
+
+| Direction | Ergonomics and wrong guesses | Prior art and limits | Engine cost | Type and reference correctness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Discard lookup evidence on any conversion | Adding an explicit element type makes a useful squiggle and signature disappear. A mistake surfaces only if execution reaches the search. | Ordinary JS permits conversion hooks, but that concern does not apply to this established operation on a numeral. | Cheap check, more dynamic calls. | Conservative for replacement and liveness. Loses a required check on a proved call. | Reject the blanket rule. |
+| Trust the annotation, method name or target spelling | Gives predictable completion until an own method or a shadowed name changes the answer. A valid program can be rejected. | [Rust slice search](https://doc.rust-lang.org/std/primitive.slice.html#method.contains) has an element contract. JS property lookup permits replacement. | A shape check or prototype guard can support a fast path only when execution reaches it. | Cannot establish callable identity before execution or preserve a reference across user code. | Reject. |
+| Preserve evidence through a proved intrinsic conversion of a numeral | Keeps the precise signature on the common path. An uncertain lookup still allows a replacement. | Rust's element contract is useful once identity is established. JS still determines the function at lookup. | Reuse binding and effect facts during checking. No new shapes, inline-cache keys or runtime fields. | Keeps the converted domain and each existing mutation and liveness check. | **Recommend.** Applies equally to fixed-extent operations and searches. |
+
+The implementation uses the same bounded intrinsic check for a plain or parenthesized numeral in an initializer or argument. This gives no general license to treat a conversion through an unknown value, a type alias or a parameterized target as effect-free. The analogous rule for a constructor read is described in [deferred constructor origins](deferred-global-constructor-origins.md).

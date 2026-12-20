@@ -285,3 +285,26 @@ The selected rule is generative interface declaration identity: one identity per
 | Create a fresh identity on every resolution or specialization request | Two reads of one type compare unequal and Map keys stop being reusable. | Neither Rust type equality nor ECMAScript binding reads imply freshness on lookup. | Repeated allocations and missed caches; no semantic benefit. | Breaks Type Object interning, recursive edges and equal applications of one binding. | **Rejected.** Freshness belongs to binding creation, not a read or rebuild. |
 
 The engine carries the existing opaque binding token into formed interface records, compares it in nominal identity/family relations, and keys runtime partial contributions by that token. Runtime class publication resolves its actual `implements` targets in the class environment and keeps inherited and self-referential contracts, instead of treating a checker's symbolic interface record as a match for every activation. Concrete constructors retain their own resolved contracts. It does not add observable fields to program objects or retain an environment through the token. Portable tests distinguish same-binding reuse from separate activations, captured members and recursive edges, generic applications, typed boundaries, partial members, reflection, aliases and modules. This does not complete every captured default, bound or predicate path, nor the corresponding identity audit for other declaration kinds, failure-commit semantics or portable resource/cache accounting.
+
+## Explaining an unsuccessful overload call
+
+```js
+function f(tag: string, v: uint8): string { return "byte"; }
+function f(tag: string, v: uint16): string { return "word"; }
+f("ok", 70000);
+```
+
+Both signatures accept the tag. Both reject the second value. Highlight `70000`, including when the source reads `f(v: 70000, tag: "ok")`. Reordering declarations should give the same highlight. If a name is repeated, use the occurrence that contributes to the call. Earlier occurrences still evaluate under the usual rules.
+
+Change the second tag type to `boolean` and call `f("ok", 300)`. The first declaration rejects the width and the second rejects the tag. A user could change either input. Highlight the call and keep both signatures available for inspection. Reporting `string` here singles out a valid argument of the first declaration. A missing argument likewise has no supplied expression to highlight.
+
+| Direction | Editor feedback and wrong guesses | Prior art and limits | Real engine cost | Type and reference correctness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Always report the first input | Misleads users when a tag fits, and fabricates a type for an empty list. | [Rust E0308](https://doc.rust-lang.org/error_codes/E0308.html) illustrates a mismatched expression under a known expectation. Source order alone cannot provide that expectation. | Constant cost. | No liveness effect, but the reported failure can be false. | Reject. |
+| Choose the closest rejected declaration | Helpful for one obvious typo. Reordering ties can change the suggested fix. | Rust's single expected type helps after resolution. No declaration has won here. | Retaining speculative ranks and explanations increases checker memory. | Risks exporting a losing contextual type or passing mode. | Reject as the default. |
+| Always report the whole call | Reliable, but loses the exact expression even for a single bad conversion. | JS dynamic dispatch can fail for the entire call. Checked source often has finer evidence. | Constant extra work. | Sound and independent of reference state. | Keep as fallback. |
+| Point to a single shared conflict, otherwise report the call | Shows a precise, stable edit when justified. Completion can keep multiple viable repairs visible. | Rust's use-site location is a useful model when the same expression fails across all candidates. Its ordinary function calls lack these competing named placements. | Inspect fixed placements only after failure. Reuse numeric trials. No new call-site shapes or inline-cache state. | No selection, source execution, reference read, contextual construction or change to the failing judgment. | **Recommend.** Preserve the rule, phase, owning unit and declaration link. |
+
+In engine262 the narrower location requires fixed, required, by-value primitive parameters and established primitive inputs. Bind names before comparing positions. Each declaration must have a compatible result, must reject exactly one surviving occurrence and must accept its siblings. A numeric fit that would need an unperformed trial leaves the evidence incomplete. Arity failures, spreads, erased inputs, defaults, generics, reference placement, unresolved shape questions and competing explanations stay at the call when this proof is unavailable. A neutral diagnostic carries no invented type argument.
+
+This is host guidance for a completed `RT_CALL_ARGUMENT` rejection. It adds no new reason to reject a program. Ambiguous, deferred and successful calls follow their existing judgments. The [registry](https://github.com/sirisian/proposal-runtime-types/blob/main/diagnostics.json) continues to identify the same family.
