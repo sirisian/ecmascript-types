@@ -2481,6 +2481,8 @@ For a fresh literal, known primitive spreads keep their exact contribution: null
 
 Required Symbol members use Symbol identity. Reject absence only when final literal contributions and the relevant prototype lookup prove it: `Object.prototype[Symbol.toStringTag]` may supply an inherited member. Optional members still permit absence. Unknown computed keys and effects stay dynamic, and diagnostics must display Symbol keys without ordinary String coercion.
 
+[Fresh object member contracts](literal-member-contracts.md) explains which definition supplies a String or Symbol key after replacement, how a computed method adopts generic parameters and when an accessor can satisfy a writable view. A named member takes precedence. At a structural boundary, every matching index signature checks the same observed value of each remaining own enumerable key.
+
 An interface or object type can constrain arbitrary keys with an index signature. The key type must be ```string```, ```symbol```, ```uint32```, or a union of these. The signature governs the properties the type does not declare by name; a declared property is typed by its own annotation and is not constrained by the signature, so ```{ name: string, [key: string]: uint32 }``` is a type whose ```name``` is a string and whose every other string key holds a ```uint32```. (TypeScript requires the declared property to satisfy the signature too, to give ```o[k]``` for a computed ```k``` a sound static type; here a general non-finite read is checked at the boundary rather than typed as the signature's value, so the constraint buys nothing and is not imposed.)
 
 ```js
