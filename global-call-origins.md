@@ -177,7 +177,7 @@ For a generator with only the first yield, a checker without proof covering the 
 | Forget every call result in a generator | Even saved functions lose their item completions. | Rust iterators specify an associated item type. Dynamic calls need separate analysis here. | Discards stable specialization opportunities. | Conservative but loses established contracts and early errors. | Reject the blanket loss of precision. |
 | **Judge each read where it executes** | A stable helper keeps its inferred yield. A direct global read advertises uncertainty unless proved stable. | Rust iterators can retain captured inputs across calls to `next`. Their static item type does not model replacement of a JavaScript property. | Reuse guards for stable captures. Invalidate a global load at the actual read or guard its dependencies across suspension. No iterator shape change. | Account for every resumption. Retain yield admission and recheck borrowed locations at use. | **Adopt.** Exercise stable inference and deferred mutation separately. |
 
-[Rust Iterator](https://doc.rust-lang.org/std/iter/trait.Iterator.html) · [ECMAScript generator objects](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#sec-generator-objects)
+[Rust Iterator](https://doc.rust-lang.org/std/iter/trait.Iterator.html) Â· [ECMAScript generator objects](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#sec-generator-objects)
 
 ## Decision 4: how should evidence cross source boundaries?
 
