@@ -228,7 +228,9 @@ Cost: one creation per lookup *expression*, O(1) map probe after. The lookup-sid
 
 **JSON.** A composite stringifies as its data - a record as an object, a tuple as an array - and interning is deliberately not on the wire; it is a heap-local identity, not a serialization format. The typed parse direction re-interns: ```JSON.parse.<Composite.<ServerConfig>>(text)``` validates against ```ServerConfig``` per the [serialization](serialization.md) rules and interns the result, so "has the config changed since last poll" is ```===``` between two parses. The mapping is stated in [serialization](serialization.md) alongside the other targets.
 
-**Structured clone and workers.** ```structuredClone``` and ```postMessage``` carry a composite's kind and contents and re-intern on the receiving agent. Equality is preserved *within* each agent - two messages carrying equal composites are ```===``` after arrival - but a composite is never ```===``` across agents, because the registries are disjoint. A job-dedup table on the worker side works; comparing a worker's composite against the main thread's by identity is a category error the types can flag, since agents don't share references at all outside the [threading](threading.md) extension. That extension's shared heap is a different case from a worker: it forces a registry spanning threads rather than merely permitting one, since thread-local registries would put two composites of equal contents, both reachable from both threads, in one heap.
+**Structured clone and workers.** When a host transfers a composite to another heap, it carries the kind and contents. The receiver interns them in its own registry. Two messages carrying equal composites therefore supply the same object for a worker's deduplication table. Object identity stays local to each heap.
+
+**Threads sharing a heap.** A function started with [`callThread`](threading.md) can return a composite directly. If the caller has already created `Composite([1, 2])` and the thread builds `Composite([1, 2])`, the two results compare `===`. This also holds if the first creation preceded the first thread launch. The same heap owns the Type Object table, so constructing `type [].<uint8>` in both places also gives one object.
 
 ### Where Not To Use Them
 
@@ -239,7 +241,7 @@ Each of these has a better tool in this proposal, and naming them is half the va
 - **Layout, wire formats, GPU upload.** A composite has no ```byteLength``` and no defined memory image; ```@packed``` value classes and array views exist for exactly this.
 - **Weak caching.** Composites throw in weak positions. A cache that must not retain its keys uses ordinary objects, or holds the composite's *constituent* trackable objects weakly, as the upstream FAQ suggests.
 - **Wide or unbounded keys.** Creation is O(size) every time the key expression runs. A key of hundreds of fields or an arbitrary-length list is better restructured - a small named shape, or an explicit content hash the program manages.
-- **Cross-agent identity.** Per-agent registries, as above; bytes and value types cross threads, references don't.
+- **Identity across separate heaps.** Use a data key that both sides can reconstruct. Each heap has its own registry.
 
 ## Composites Against Value Type Classes
 
@@ -274,7 +276,7 @@ That lack of difference is the point: this proposal's keyed-collections rule alr
 | Storage | Inline in ```[N].<T>``` and SoA, ```byteLength```, views, ```@packed``` | Individual heap object plus registry entry |
 | Identity | None; a value is its fields | Object identity that *coincides* with contents |
 | Weak positions | TypeError | TypeError |
-| Realms/agents | Values copy anywhere bytes go, threads included | ```===``` per agent, across realms; re-interned across agents |
+| Realms and threads | Values copy anywhere bytes go, threads included | `===` across realms and threads sharing a heap. Re-interned on transfer to another heap. |
 | ```typeof``` / prototype | ```"object"```, class prototype | ```"object"```, null |
 
 The decision rule falls out. **Declared shape doing arithmetic, living in bulk, or crossing a binary boundary: value type class.** It has the layout, the operators, the storage, and comparison costs that don't involve a global table. **Ad hoc shape, heterogeneous or reference-holding contents, keys compared repeatedly, tokens shared across modules and realms, or plain untyped code: composite.** It needs no declaration, holds what classes can't, and amortizes comparison to a pointer. The bridge between them is one call in each direction, shown in the typed-composites section, so data can live as a class and key as a composite without either side contorting.

@@ -58,7 +58,50 @@ The library initializes `read`. Before the client body runs, the checker can ide
 
 The client may pass the field to a parameter declared `ref value: uint8` under the ordinary [reference rules](references.md#reference-parameters). The key supplies no evidence that a reference remains live. A different Symbol with description `"read"`, a mutable export or a shadowing parameter cannot establish this lookup. With an erased receiver, calling the number still throws at execution. Neither looking up a type nor checking a call evaluates a computed name again.
 
+The class name need not cross the module boundary. Suppose the library also exports the following values.
+
+```js
+export const largePacket: Packet.<7> = new Packet.<7>();
+export function open(): Packet.<2> { return new Packet.<2>(); }
+```
+
+```js
+// Another client
+import { largePacket, open, read as key } from "./library.js";
+
+function check(): void {
+  open()[key]("bad");   // StaticTypeError, the method expects uint8
+  largePacket[key](3);  // StaticTypeError, the field holds a number
+}
+```
+
+Each bad call is independently diagnosable before this client's body starts. A checked inferred result that establishes the same application gives the same answer. A return annotation of `any` leaves the call to ordinary execution.
+
 See [field precedence](primary-heritage.md#when-a-field-can-hide-a-prototype-member) and [Symbol binding identity](symbol-binding-identity.md).
+
+## When the class is local to a generic function
+
+```js
+function make<T: type>(initial: T) {
+  class Base<N: uint8> {}
+  class Base<const M> where M > 4 { read: T = initial; }
+  class Middle<U: uint8> extends Base.<U> {}
+  class Packet<N: uint8> {}
+  class Packet<const K> extends Middle.<K> {
+    read(value: T): T { return value; }
+    identity<T: type>(value: T): T { return value; }
+  }
+  return new Packet.<7>();
+}
+
+const a = make.<string>("first");
+const b = make.<uint8>(7);
+const text: string = a.read;
+const count: uint8 = b.read;
+const label: string = b.identity.<string>("second");
+```
+
+Follow the superclass selected for each application. `K` supplies `U`, so the base receives `7` in both calls. The field's `T` comes from the corresponding call to `make`. Completion can show `a.read` as a string and `b.read` as a `uint8`. Neither is callable. With `Packet.<2>` the method is visible instead and takes the enclosing `T`. The `T` in `identity` belongs to that method in both cases. A later evaluation of the same declarations cannot change the type of an earlier receiver or make two local classes the same family.
 
 ## Design criteria and alternatives
 
