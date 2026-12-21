@@ -103,6 +103,59 @@ const label: string = b.identity.<string>("second");
 
 Follow the superclass selected for each application. `K` supplies `U`, so the base receives `7` in both calls. The field's `T` comes from the corresponding call to `make`. Completion can show `a.read` as a string and `b.read` as a `uint8`. Neither is callable. With `Packet.<2>` the method is visible instead and takes the enclosing `T`. The `T` in `identity` belongs to that method in both cases. A later evaluation of the same declarations cannot change the type of an earlier receiver or make two local classes the same family.
 
+## Returning a constructor for a local class
+
+A factory can describe what a successful `new` returns without exposing a local class name. Write the [construct signature](construct-signatures.md) inside the scope that declares the class.
+
+```js
+// keys.js
+export const read = Symbol("read");
+```
+
+```js
+// library.js
+import { read } from "./keys.js";
+
+export function make<T: type, N: uint8>(initial: T) {
+  class Base<X: uint8> {}
+  class Base<const M> where M > 4 { [read]: T = initial; }
+  class Packet<U: uint8> extends Base.<U> {
+    [read](value: T): T { return value; }
+    identity<T: type>(value: T): T { return value; }
+  }
+  const Build: new () => Packet.<N> = Packet.<N>;
+  return Build;
+}
+```
+
+```js
+// client.js
+import { read as key } from "./keys.js";
+import { make } from "./library.js";
+
+const Small = make.<string, 2>("start");
+const First = make.<string, 7>("first");
+const Second = make.<string, 7>("second");
+const message: string = new Small()[key]("ok");
+const item = new First();
+const text: string = item[key];     // "first"
+const count: uint8 = item.identity.<uint8>(7);
+const same: boolean = item instanceof Second; // false
+```
+
+Try each mistake separately in the client.
+
+```js
+function wrongArgument() { new Small()[key](1); } // expects string
+function wrongCall() { new First()[key](1); }     // field holds a string
+```
+
+Both mistakes are visible before the client body starts. No call to `make` has run yet. The checker knows which member each application provides from the producer's declarations, its initialized key and the captured arguments. It can offer the corresponding method signature or writable field in completion. The declaration alone cannot identify a particular evaluation of `Packet`. Each call creates its own family, even when the arguments match.
+
+At execution, check the object returned by the constructor, including any replacement. After success, an inferred binding such as `item` or a forwarding return can use the local class identity from that checked result. A replacement belonging only to `Second` fails the check through `First`. A later check still applies its own requirements. A borrow into the result still follows the [reference liveness rules](references.md).
+
+The signature promises a result for a successful construction. It supplies no static members of the constructor itself. An arbitrary factory call with no established constructor origin or construct signature supplies no such promise. An explicit `any` result leaves the construction dynamic. In particular, avoid moving `Packet` into the return annotation of `make` in this example. Its body-local declaration is out of scope there.
+
 ## Design criteria and alternatives
 
 | Criterion | Use an established selected member | Expose only the primary | Materialize the class or inspect a value to learn its members |
