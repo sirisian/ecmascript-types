@@ -2,6 +2,8 @@
 
 This continues the [nominal instance-test audit](nominal-instanceof-origins.md). The constructor denoted by an ordinary expression is a value, distinct from a class declaration's type denotation. A deferred body does not capture the contents of a mutable global cell when it is defined.
 
+See [readonly stores after construction](readonly-constructor-origins.md) for the store checks a known invocation can establish and the limits on carrying that evidence into later calls.
+
 ```javascript
 // Script 1
 class C {
