@@ -27,6 +27,39 @@ The same calls work through an annotated receiver and a saved constructor. Writi
 
 Construction is a separate source of evidence. A selected constructor can return `{ read: () => 12 }` even if its class declares `read(): string`. The resulting object supplies the numeric result. A base constructor can do the same. Returning `this`, falling through an ordinary base constructor, or returning a scalar literal from a base constructor preserves the instance on success. An admitted parameter of the nominal type already carries its contract. A reader using `any` can encounter an ordinary property, a getter, or a Proxy, each of which is evaluated at runtime.
 
+## When an imported key names an inherited field
+
+A caller can import the only key it uses. The checker needs the Symbol from the exporting binding even if the caller declares no computed members of its own.
+
+```js
+// library.js
+export const read = Symbol("read");
+
+class Base<N: uint8> {}
+class Base<const Count> where Count > 4 {
+  [read]: uint8 = 7;
+}
+class Middle<N: uint8> extends Base.<N> {}
+export class Packet<N: uint8> extends Middle.<N> {
+  [read](value: uint8): uint8 { return value; }
+}
+```
+
+```js
+// client.js
+import { Packet, read as key } from "./library.js";
+
+function small(packet: Packet.<2>): uint8 { return packet[key](3); }
+function large(packet: Packet.<7>): uint8 { return packet[key]; }
+function mistake(packet: Packet.<7>) { packet[key](3); } // StaticTypeError
+```
+
+The library initializes `read`. Before the client body runs, the checker can identify the same key at the field, method and access. In `small`, completion can show the method signature. In `large`, the selected base installs a writable `uint8` field ahead of the prototype method. Calling that field is an error even in an uncalled function. A method contributed by a matching `partial` has the same prototype placement. An exact `Base<7>` case in place of the filtered case would select the same field for `Packet.<7>`.
+
+The client may pass the field to a parameter declared `ref value: uint8` under the ordinary [reference rules](references.md#reference-parameters). The key supplies no evidence that a reference remains live. A different Symbol with description `"read"`, a mutable export or a shadowing parameter cannot establish this lookup. With an erased receiver, calling the number still throws at execution. Neither looking up a type nor checking a call evaluates a computed name again.
+
+See [field precedence](primary-heritage.md#when-a-field-can-hide-a-prototype-member) and [Symbol binding identity](symbol-binding-identity.md).
+
 ## Design criteria and alternatives
 
 | Criterion | Use an established selected member | Expose only the primary | Materialize the class or inspect a value to learn its members |
