@@ -45,6 +45,8 @@ An absent base is not always unknown. A class with no heritage, or a known `exte
 
 Source unions retain each alternative's obligations: a known invalid alternative is not hidden by an unresolved one. A target union can remain possible through an unresolved alternative, while a target intersection still requires every conjunct. Ordinary conversions retain their existing rules. In particular, missing ancestry is not a reason to choose a user conversion ahead of direct nominal admission.
 
+For a construction such as `new W.<number>()`, [the parent captured by that application](application-heritage.md) can establish the result even when the family has no single known parent. The same reasoning must allow a base constructor to return a different object.
+
 ## Runtime execution remains authoritative
 
 ```js
