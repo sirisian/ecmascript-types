@@ -142,7 +142,7 @@ Since it is non-recursive, acquiring it while already holding it has to mean som
 
 A thread waiting for ```asyncHold()``` can be cancelled. If the abort reaches it before the promise is fulfilled, the promise rejects with the abort reason. This also covers the gap between choosing a waiter and delivering its release function. The lock can then go to another waiter. Cancelling a queued second acquisition leaves the first one alone, even on the same thread. Selecting the request reserves the lock. The owner receives the release function by direct fulfillment, so an inherited ```then``` cannot intercept it. Once the promise is fulfilled, the owner still has to call ```release()```, normally in a ```finally``` block.
 
-A thread can exit between the grant and its first chance to use it. If it exits before it starts another job, the untouched lock goes back to the waiters. Its pending lock and condition requests are withdrawn on exit and reject with ```TypeError```, which another thread holding the promise can observe. After an owner job starts, the program is responsible for release. A signal by itself cannot tell us whether the owner has finished updating protected state.
+A lock can be granted before the owner receives the release function. Track each grant separately. A job unrelated to this grant can run in between, and another thread might even see the function. Neither gives the owner a chance to release. If an async helper simply returns ```lock.asyncHold()```, forwarding the promise also leaves the grant undelivered until the owner receives the function. If the owner exits before delivery, return the unused grant. Once the owner receives the function or uses the holding, only the program releases it. Pending lock and condition requests are withdrawn on exit and reject with ```TypeError```, which another thread holding the promise can observe.
 
 ```hold``` returns whatever its callback returns, and releases on the way out whether the callback returned or threw. The closure passed to ```hold``` does not escape the call, so an engine allocates nothing for it and may inline the critical section, though the closure cannot be marked ```inline``` for the reason a ```ref``` callback cannot. ```acquire``` is the same lock without the callback: it returns a disposable guard, and ```using``` releases it at the end of the block, which reads better when the critical section wants an early ```return``` or spans a ```try```. Disposing a guard twice is a ```TypeError``` for the same reason releasing twice is. A guard is also where the type system can help in a way a callback cannot: a guard type the checker requires to be consumed by ```using``` turns forgetting to release into a type error rather than a deadlock at runtime.
 
@@ -192,6 +192,42 @@ controller.abort(); // the thread observes the abort at its next check point
 Abort is observed at the points where the thread is already suspending or about to run something: at ```callThread``` itself, where an already-aborted signal rejects the handle without spawning anything; when the thread picks up a job; at the resumption of an ```await```; and in the waits - ```Atomics.wait``` and ```waitAsync```, ```Lock``` acquisition, and ```Condition.wait```. A wait already parked is *woken* by the abort rather than left until someone happens to notify it, since a cancellation that cannot reach a parked thread cancels nothing.
 
 Observing it throws ```signal.reason``` out of whatever operation was pending. That is an ordinary abrupt completion: ```finally``` blocks run, ```using``` declarations dispose, locks taken by ```hold``` release, and if it reaches the top of the thread function the handle rejects with it. Cancellation does not tear the thread down where it stands - the model that ```Thread.stop``` and ```Thread.Abort``` were both removed from their languages for, because destroying a thread mid-update leaves exactly the invariants a lock was protecting broken.
+
+### Cancellation inside a critical section
+
+An ordinary ```await``` is a cancellation checkpoint even if its input never settles. The awaiting function resumes on its own thread with the abort reason thrown at the ```await```. If a reaction is queued but has not resumed the function yet, that reaction delivers the reason. The input promise and its other observers keep their ordinary behavior.
+
+```js
+const lock = new Lock();
+const controller = new AbortController();
+const state = { first: 0, second: 0 };
+
+async function update(ready) {
+  const release = await lock.asyncHold();
+  const previous = state.first;
+  try {
+    state.first = 1;
+    await ready;
+    state.second = 1;
+  } catch (reason) {
+    state.first = previous;
+    throw reason;
+  } finally {
+    release();
+  }
+}
+
+const pending = new Promise(() => {});
+const handle = update.callThread({ signal: controller.signal }, pending);
+```
+
+Suppose the caller aborts after ```update``` reaches ```await ready```. The owner restores ```state.first``` before releasing. A second user of the lock cannot see the partial update. An uncaught reason rejects the handle, a catch can return a value, and a throw during cleanup can replace the original failure. The caller does not run the owner's cleanup inside ```abort()```.
+
+Cancellation is delivered once through a suspended computation. A directly awaited helper on the same thread can finish its own ```finally```, including further awaits, before the caller continues. The same applies when an async function forwards a promise through the built-in ```then```. An arbitrary thenable or a combinator like ```Promise.race``` does not establish that relationship. Direct awaits of a pending lock, condition or atomic wait receive that operation's outcome. In particular a condition waiter must get its lock back before it can unwind. New waits on a cancellation-aware primitive still see the aborted signal.
+
+Keep release in ```finally``` or use a scoped guard when blocking is permitted. An abort cannot establish that a partial update is safe to publish. Forgetting to release a delivered holding can still deadlock. Cancellation gives no extra lifetime to a reference across suspension.
+
+### Cooperative checks
 
 Abort is not checked at loop back-edges, since that would tax every loop in the language to serve a rare case. A compute loop with no suspension points cancels itself cooperatively, by reading ```signal.aborted``` - which works across threads because the signal is a shared object, and a read after another thread's ```abort()``` is synchronized. A cooperative check is often just a shared boolean the winner flips, which every other thread sees on its next read. Cancellation is data like anything else.
 
