@@ -249,7 +249,81 @@ A chain's tests are judged like any other test. A condition the discriminant's t
 
 A generic alias may refine its parameter: `type NonEmpty<T: type> = T where this.length > 0;` declares a generic dependent record type, and `NonEmpty.<string>` refines `string` with that predicate. Each application is its own type, identified by the declaration and its arguments, its clause is judged once at the declaration through each parameter's bound, and every boundary enforces it as for a non-generic refinement. Testing a value of the base with `is` against a refinement decides a branch, and a passing test narrows the value to the refinement.
 
-A declaration's `where` clauses read a refined subject through its refinement: with `type Small = uint8 where this < 10;`, `function f(x: Small) where x > 100` can never hold and is refused where it is written, as the same two limits written as clauses on a `uint8` are. A refinement's own clause is never assumed while that clause is being judged.
+### Clauses over a refined value
+
+A clause runs after the values it reads have been checked, and the check of a value against a refinement evaluates that refinement's clauses. A sequence of clauses therefore begins with those of the refinements its values are of, the innermost first, as if they were written before its own first clause:
+
+```js
+type Adult = { age: uint8 } where this.age >= 18;
+
+type Child = Adult where this.age < 13;                            // TypeError: no Adult is under 13
+type Retired = Adult where this.age > 65;                          // fine
+type Teen = Retired where this.age < 20;                           // TypeError
+
+function f(a: Adult) where a.age < 13 {}                           // TypeError
+function g(o: { a: Adult }) where o.a.age < 13 {}                  // TypeError: the check of o checks o.a
+function h(a: Adult): Adult where return.age < 13 { return a; }    // TypeError
+function i(a: Adult) where a.age >= 10 {}                          // TypeError: every Adult passes
+function j(x: { age: uint8 }) where x is Adult where x.age < 13 {} // TypeError: the first clause finds an Adult
+function k(a: Adult) where !(a is Adult) {}                        // TypeError: a has just been checked
+
+type Family = { parent: Adult, child: Adult } where this.child.age < this.parent.age;
+function l(x: Family) where x.parent.age === 18 {}                 // TypeError: the child would be under 18
+```
+
+The last one needs the clauses of three declarations, those of ```Adult``` met through two members. They are one sequence, read [again](generics.md#clauses-read-again) as each clause adds what it says. A value of a union is of one of its alternatives: those the clauses rule out drop out, and what the others say is joined.
+
+A valid design refuses a declaration that no value can satisfy, whichever declarations its clauses are written in, never refuses one that some value satisfies, reports where the author can act, and leaves every refinement the type its declaration makes it.
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Judge each declaration's clauses alone | ```Child``` is accepted, and no value ever is one: the author learns it from the first call that throws | Rust refuses a where-clause that no generic parameter can rescue, such as ```where String: Copy```, at the item | None | The same two clauses are refused in one declaration and accepted in two | Rejected: the defect this section closes |
+| Bring in what a refinement says of one ordered place, its limits | ```f``` is refused; ```l``` and a refinement written with ```if``` are not | Interval analysis, one place at a time | None at run time | Sound, but the answer depends on how the refinement is spelled | Rejected as the end state: it was the first step |
+| Read the refinement's clauses first, as part of the sequence | Every example above, with the refinement's clause named where it is the one that fails | A Rust bound brings in the bounds of its supertraits in the same way. Dafny asks a subset type for a witness, or for a declaration that it may be empty | One more reading for each clause of a refinement the header reaches, when the declaration is checked | The clauses did run first, so nothing is assumed | **Recommended and implemented** |
+| Merge the refinements into one that holds every clause | The same refusals | Liquid Haskell and Ada conjoin the predicates | One record in place of two | ```Child``` would stop being an ```Adult``` by name: a refinement is the type of its declaration | Rejected |
+| Reduce a refinement that has no value to ```never``` | The error moves to every use of the type | TypeScript reduces an intersection with contradicting discriminants to ```never``` | The clauses would be read wherever a type is built | A type's identity would depend on how much an engine can prove | Rejected |
+| Read the clauses in a body as well | ```if (a.age < 13)``` in the body of ```i``` would be refused, and so would a guard that throws for a ```Small``` above 100 | In Rust a checked value stays as it was while it is borrowed; a JavaScript object has no such guarantee | Every store and call would have to end the facts | After ```a.age = 5``` the branch runs. It would be sound for a value that cannot change, where the guard is redundant but no mistake | Rejected: a body reads the type, and stable observations narrow as [above](#narrowing) |
+
+What a check found of a member holds only while nothing can have written the member, and only where the check read it at all:
+
+```js
+type Small = uint8 where this < 10;
+class Club { host: Adult = { age: 30 }; tables: Small = 5; }
+
+function m(c: Club) where c.host.age < 13 {}                  // fine: a call checks that c is a Club, not its members
+function n(c: Club) where c.tables > 100 {}                   // TypeError: storage of type Small holds nothing else
+function o(a: Adult, b: uint8 = next()) where a.age < 13 {}   // fine: next() can write a.age
+function p(s: Small, b: uint8 = next()) where s > 100 {}      // TypeError: a number cannot change
+function q(a: Adult) where bump(a) where a.age < 13 {}        // fine: bump(a) can write a.age
+```
+
+A valid design counts everything the check established and nothing it did not.
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Count only the value itself, not its members | ```g``` and ```l``` are accepted | None | None | Sound, but the check did read the members | Rejected |
+| Count every declared member | ```m``` is refused, though the host of a ```Club``` can be 5 after a store | In Rust a checked value stays as it was while it is borrowed | None | Unsound for the members of an instance and of an interface, which no call checks | Rejected |
+| Count what the check read, and typed storage of values that cannot change | The examples above | Kotlin smart-casts a member only where nothing can have changed it | The effect judgment that already drops facts after a call | Exactly what is established | **Recommended and implemented** |
+| Give up at the first member or call | One default silences the header | None | None | Sound, but loses ```p``` | Rejected |
+
+In a body, a test of a refined value is judged as the same test of any value of the refined type, a literal beside it takes the type it takes there, and the test leaves a value of the refinement:
+
+```js
+type Late = ('a' | 'b' | 'c') where this !== 'a';
+function r(x: Late): Late {
+  if (x === 'b') { const b: 'b' = x; return x; } // x is a Late and is 'b'
+  return x;                                      // x is a Late still
+}
+```
+
+A valid design accepts every use of ```x``` that both its type and the test allow.
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Read a refinement as a type of its own, unrelated to what it refines | ```x === 'b'``` is refused as a test that can never succeed | A Rust newtype compares with its inner type only through an implementation written for it | None | The value is of the refined type, so the test can succeed | Rejected: valid programs are refused |
+| Narrow to what the test says, and drop the refinement | Both returns are refused after the test | None | None | The value is a ```Late``` still | Rejected |
+| Keep the refinement, and forget what the test says | ```const b: 'b' = x``` is refused | Matching on the field of a Rust newtype says nothing of the newtype | None | Sound, but loses the test | Rejected |
+| Keep both, as the intersection of the refinement with what is left | Both are accepted | A TypeScript type guard gives an intersection where neither type contains the other | None at run time: the intersection exists in the checker only | What the test and the type say, and no more | **Recommended and implemented** |
 
 ### Assignment design choices
 
@@ -272,6 +346,25 @@ payment.name = 'Bob'; // Valid: name has no constraints
 #### Solution
 
 Fields referenced in a ```where``` clause are dependent: they cannot be validated on independent assignment, so the clause is checked at boundaries instead - construction, function calls, and object assignment. This is the rule the examples in this document assume.
+
+A boundary evaluates the clauses each time a value that can change crosses it, also where the static type of the value is the refinement already. That type says what held at the last check, and a store may have come between:
+
+```js
+type Adult = { age: uint8 } where this.age >= 18;
+function f(o: { a: Adult }): { a: Adult } {
+  o.a.age = 5;
+  return o; // throws a TypeError: o.a is no Adult now
+}
+```
+
+A valid design never hands on a value under a refinement it fails, and checks nothing twice that cannot have changed.
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Skip the check where the static type is the target's | The caller of ```f``` receives an ```Adult``` of 5 | Rust needs no such check, since a type holds at every moment there | None | Wrong for every value that a store can reach | Rejected: it was so for a refinement held in a member or an element |
+| Check at every store instead | ```o.a.age = 5``` throws where it is written, and so does the first of two stores that change dependent members together | Ada checks a subtype's predicate when a value of the subtype is assigned, and not when a component of it is | A guard on every store to a member some clause reads | Sound | Rejected above: dependent members could not be changed one at a time |
+| Evaluate the clauses at every boundary, whatever the value | As expected | Eiffel evaluates preconditions at every call | One evaluation at each crossing, for numbers too | Sound | Rejected: a number that passed once passes again |
+| Evaluate them at every boundary for a value that can change | As expected | None as close | One evaluation at each crossing of an object | Sound | **Recommended and implemented** |
 
 Two more choices the same rule settles. A dependent record type's identity includes its declaration activation and generic arguments: the predicate is a function value compared by SameValue, so two textually identical ```where``` blocks in two modules are two types, and sharing one means declaring once and importing. And a ```where``` block is one predicate: conjunction is written by nesting one refined type in another, and a multi-assertion block would need a separator the grammar does not have.
 
@@ -302,18 +395,21 @@ function n(x: uint8 | null) where x !== null {}
 function m(y: null) { n(y); }             // TypeError at the call
 ```
 
-An argument of the parameter's own type says nothing, and the call is checked when it runs. A refinement applied to arguments is read by those arguments, both here and where a clause follows it:
+An argument of the parameter's own type says nothing, and the call is checked when it runs. The callee's own refinements are read first, as they are where the callee is declared, since the call has checked them. A refinement of the argument counts only for a value that cannot change: a member of an object can have been written since the object was last checked. A refinement applied to arguments is read by those arguments, both here and where a clause follows it:
 
 ```js
 type Lt<N: uint8> = uint8 where this < N;
 function f(x: Lt.<10>) where x > 100 {}   // TypeError: read as `uint8 where this < 10`
 let v: Lt.<10> = 20;                      // TypeError where it is written
-function open<M: uint8>(x: Lt.<M>) where x > 100 {} // left to each application: M is not known here
+function open<M: uint8>(x: Lt.<M>) where x >= M {}  // TypeError: x is below M, whatever M is
+function some<M: uint8>(x: Lt.<M>) where x > 100 {} // fine: left to each application
 ```
+
+[Applications no value satisfies](generics.md#applications-no-value-satisfies) describes what an application itself is refused for.
 
 #### Intersecting refinements
 
-An intersection of refinements of one base admits the values every member admits. It stays an intersection: each refinement keeps the identity of its declaration, so a value of ```A & C``` is still a value of ```A``` and of ```C``` by name.
+An intersection of refinements admits the values every member admits. It stays an intersection: each refinement keeps the identity of its declaration, so a value of ```A & C``` is still a value of ```A``` and of ```C``` by name.
 
 ```js
 type A = uint8 where this < 10;
@@ -327,7 +423,18 @@ function f(v: A & C) where v > 20 {} // TypeError: v is read through both, and n
 function g(v: A): void { if (v is B) {} } // not judged: a test in a body writes no intersection
 ```
 
-Two refinements written in source are judged together as one sequence of clauses over ```this```. Where they leave some place no value the pair is a contradiction written in source, and is an error where it is written; an intersection a computation constructs is not judged.
+The members of an intersection written in source are judged together, as one sequence of clauses over ```this```. Where the clauses can never all hold the intersection is a contradiction written in source, and is an error where it is written; an intersection a computation constructs is not judged. All the members are read, whatever types they refine, with the refinements their own members are declared with:
+
+```js
+type Adult = { age: uint8 } where this.age >= 18;
+type Kid = { age: uint8 } where this.age < 13;
+type F = { a: Adult } & { a: Kid };  // TypeError: a would be both
+
+type P = { a: uint8, b: uint8, c: uint8 } where this.a < this.b;
+type Q = { a: uint8, b: uint8, c: uint8 } where this.b < this.c;
+type R = { a: uint8, b: uint8, c: uint8 } where this.c < this.a;
+type S = P & Q & R;                  // TypeError, though each two of them share a value
+```
 
 A valid design makes the checker and the run time agree on every value, admits the values an intersection has, refuses a contradiction where it is written, keeps a declared refinement's identity, and never lets a type's identity depend on a prover.
 
@@ -335,7 +442,8 @@ A valid design makes the checker and the run time agree on every value, admits t
 | --- | --- | --- | --- | --- | --- |
 | Never compare the two refinements | ```let x: A & C = 5``` is refused though 5 is of both, and ```A & B``` with no values is accepted | None | Two predicate lists reached through an intersection at every check | The checker and the run time disagree on ```A & C``` | Rejected: the defect this section closes, in both directions |
 | Give ```where``` a ```meet``` that answers one refinement holding both predicate lists | ```A & C``` would behave as ```uint8 where this < 10 where this < 50``` | In Rust ```T: A + B``` is the conjunction of two bounds; Liquid Haskell and Ada conjoin predicates when a refinement is refined again | One refinement record in place of two | A declared refinement has its declaration's identity. One merged type is neither ```A``` nor ```C```, so a value of it would stop being accepted where ```A``` is asked for | Rejected: it was the first recommendation, and it does not survive declaration identity |
-| Keep the intersection, read every member wherever a refinement is read, and judge a written pair as one clause sequence | The examples above | The proposal's own rule that a contradiction written in source is refused while a computed empty type is not reduced | An intersection walk in the three static paths that read a refinement: admitting a constant, projecting clauses, and judging the written pair | Identity is untouched; the run time already checks each member | **Implemented** |
+| Keep the intersection, read every member wherever a refinement is read, and judge the written members two by two | ```S``` is accepted, and ```F``` too unless members are followed | The proposal's own rule that a contradiction written in source is refused while a computed empty type is not reduced | An intersection walk in the three static paths that read a refinement: admitting a constant, projecting clauses, and judging the written pair | Identity is untouched, but whether an empty type is refused depends on how its clauses are divided | Rejected as the end state: it was the first step |
+| The same, with all the members judged as one clause sequence | The examples above | A Rust bound ```T: P + Q + R``` is one set of bounds, whatever its order | The same walk, once for the written intersection | Identity is untouched; the run time already checks each member of a value | **Recommended and implemented** |
 | A ```meet``` that answers no type where the two sets are disjoint | A constructed empty pair silently becomes ```never``` | TypeScript reduces ```string & number``` to ```never```, by structure and not by proof | The interval reasoning would have to run when types are built | Makes a type's identity depend on a prover, and two engines would have to agree on it at run time | Rejected |
 | Forbid intersecting two refinements of one base | The user writes one refinement by hand | None | Simplest | Generic code that intersects two type parameters could not be instantiated with two refinements | Rejected: breaks composition |
 

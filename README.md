@@ -5075,6 +5075,24 @@ function choose(v: uint8 | string | boolean) {
 
 Parentheses preserve facts, built-in `!` exchanges the two results, a comma expression takes its result facts from its last operand, and a conditional expression joins the corresponding results of its arms. The same facts type the arms of a ternary, including one used as a return value. Operands still run in their usual order: an assignment or call can invalidate an earlier operand's fact.
 
+What a test finds of the members of an object, or of the elements of a tuple, is known of the object's value and leaves its type alone. The object can still be passed, returned and assigned wherever its declared type can, and a store to a member takes what the member is declared to hold. A store to a member of any object, or a call, may have written the member, so it ends what was found.
+
+```js
+type Reading = { state: 'raw' | 'final', value: uint8 };
+function publish(r: Reading) {
+  r.state = 'final';
+}
+function f(r: Reading) {
+  if (r is { state: 'raw' }) {
+    const s: 'raw' = r.state;
+    if (r.state === 'final') {} // TypeError: the state is 'raw' here
+    publish(r); // r is still a Reading
+    if (r.state === 'final') {} // The call may have written it
+    r.state = 'raw';
+  }
+}
+```
+
 Bare-place tests use the representable truthy and falsy parts of the type. `if (b)` narrows a `boolean` to `true` in its body and `false` in its else branch. For `boolean | null`, the false branch is `false | null`, not just `null`. Numeric, String and BigInt members remain in both parts where their precise falsy subset is not represented. Parentheses around operands preserve recognition, so `(typeof x) === "number"` narrows as `typeof x === "number"` does.
 
 Internal scalar evidence can be more precise than the public truthy and falsy parts. A truthy String excludes `""`; a falsy String can retain that literal internally. A truthy numeric value excludes its applicable zero values and NaN. Excluding zero alone does not establish that a floating value is truthy, since NaN remains possible; a nullish member of a union likewise remains possible until excluded. These facts invalidate and join like other narrowing facts and introduce no public complement type.
