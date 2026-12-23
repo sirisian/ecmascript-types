@@ -139,6 +139,17 @@ where this > 60 where this < 90; // TypeError: no value the first clause admits 
 
 A branch written ```false``` forbids its case and so contributes nothing, and a clause with no ```else``` holds wherever its test fails.
 
+The join does not say which branch a value came from. A later clause that decides the test does, so the clauses before it are then [read again](generics.md#clauses-read-again), and the order of the clauses does not decide whether a contradiction is found:
+
+```js
+type Low = { k: 'a' | 'b', v: uint8 }
+where if (this.k === 'a') { this.v > 10 } else { this.v < 5 }
+where this.k === 'a'
+where this.v < 3; // TypeError: no value is a Low
+```
+
+A comparison of two tests, as in ```Payment``` above, is judged the same way once a clause settles one of them.
+
 #### Why a conditional clause is read as the conditional expression
 
 A valid design gives one predicate one answer however it is spelled, covers branches that read a place the test does not, and adds no second rule beside the flow join.
