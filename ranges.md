@@ -516,7 +516,7 @@ if (x is uint8.<{ bounds: 1..=6 }>) {} // Structural test against the bounded ty
 if ((1..=6).contains(x)) {} // The value-level test
 ```
 
-Range case labels extend ```switch``` the way sealed classes did. When a case label is a range, the clause matches if the range contains the discriminant. It is the same generalization already made for type-object labels, and it costs no new concept:
+Range case labels extend ```switch``` the way sealed classes did. When a case label is a range, the clause matches if the range contains the discriminant. It is the same generalization already made for type-object labels, and it costs no new concept. An endpoint that is a numeric literal or names a numeric constant takes the type of the discriminant, as a label that is one does and as in a [range pattern](patternmatching.md#range-patterns), so ```case 0..=0.3``` holds the ```decimal64``` 0.3:
 
 ```js
 switch (statusCode) {

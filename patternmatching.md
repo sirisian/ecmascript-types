@@ -244,6 +244,22 @@ The pattern still consumes and memoizes the selected iterator, performs its leng
 
 A range literal is a pattern matching by containment, exactly as a range ```case``` label does in the [ranges](ranges.md) extension, and with the same requirement: the position type must be ordered. ```when 500..<600:``` against a ```uint16``` is two comparisons; against a float it is the form that makes a float subject matchable at all, since a float has no cases to enumerate. A range pattern narrows through metadata where the interval is constant, the refinement the ranges document already gives a ```for``` counter.
 
+An endpoint that is a numeric literal or names a numeric constant takes the type of the position, as a literal pattern does. An endpoint that the type cannot hold keeps its own value:
+
+```js
+function f(x: decimal64) { return x is 0..=0.3; }                     // 0.3 is inside, as it is for x <= 0.3 and x is 0.3
+function g(x: uint64) { return x is 0..=9007199254740993; }           // the integer that is written
+function h(x: uint8) { return match (x) { when 100..=300: 'high'; default: 'low'; }; } // 100 and above
+```
+
+A valid design gives a literal one value at one position, whether it stands alone, beside an operator or at the end of a range.
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| An endpoint is a Number whatever it is matched with | ```when 0.3``` matches the ```decimal64``` 0.3 and ```when 0..=0.3``` does not, because the Number nearest 0.3 lies below it | None in the languages surveyed | A comparison across two types for each endpoint | Contradicts the literal pattern and the comparison beside it | Rejected: the defect this rule closes |
+| An endpoint takes the type of the position | One reading of a literal | Rust types both ends of a range pattern by the value matched. The analogy is exact | Folded when the pattern is compiled; two comparisons of one type | Uniform with literal patterns, comparisons and ```case``` labels | **Recommended and implemented** |
+| The same, and an endpoint that the type cannot hold is refused | ```when 100..=300``` is an error for a ```uint8``` | Rust refuses such a literal in a pattern | None | ```x <= 300``` for a ```uint8``` is not refused for its literal but as a test that never fails. A range with one end in the type is a test that can go either way | Rejected: a range that holds nothing of the type, or everything, is refused already |
+
 ### Regular expression patterns
 
 A regular expression literal is a pattern over a ```string``` position. It matches when the pattern matches the *entire* subject - the whole-string discipline this proposal uses everywhere a pattern constrains a string, from ```StringPattern``` metadata to parsing - and a search is spelled by writing the pattern as a search, ```/.*error.*/```. Its typed match result is available to a juxtaposed object pattern, so the capture types of [typed regular expressions](regexp.md) flow into bindings:
