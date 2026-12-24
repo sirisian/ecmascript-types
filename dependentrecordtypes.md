@@ -484,6 +484,15 @@ let n: Mid = 20;  // TypeError: fails Low
 let k: Mid = 2;   // TypeError: fails Mid
 ```
 
+The predicate reads the value that is built and not the literal, here as when the program runs. In a union the constant is decided where one alternative alone can take it:
+
+```js
+type Wrapped = uint8 where this + 250 < 10;
+let w: Wrapped = 10;        // admitted: the sum of a uint8 wraps to 4
+let u: Small | null = 20;   // TypeError: only Small takes a number
+let v: Small | uint8 = 20;  // admitted: 20 is a uint8
+```
+
 #### A refinement's default
 
 A refinement has its base's default where the predicate holds of it, and none otherwise. Over a primitive base that default is a constant, so the question is answered where the type is used without an initializer:
@@ -511,6 +520,8 @@ function k(x: uint8) where x > 10 {}
 k(o.v);                             // checked when it runs: const fixes the binding, not the object
 function f(): uint8 | null where return !== null { return null; } // TypeError at the return
 function f(): uint8 | undefined where return !== undefined {}     // TypeError: the implicit exit returns undefined
+function s(x: uint8) where (x = 5, true) where x > 4 {}
+s(1);                               // checked when it runs: the first clause stores to x
 ```
 
 An enumerator is a constant too. The enums a source text declares are processed before its clauses are evaluated, as its type aliases and interfaces are, so a clause that names an enumerator, or that an enumerator decides, is judged where the call, the return or the default is written:

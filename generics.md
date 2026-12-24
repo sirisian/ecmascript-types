@@ -717,6 +717,41 @@ c.m(70);  // TypeError: neither holds
 | Disjunction for parameter clauses, conjunction for result clauses | The example above; a base that states no clause admits every call | Eiffel joins inherited preconditions with ```require else``` and postconditions with ```ensure then```, and JML and Spec# do the same. Rust lets no implementation be stricter than its trait and never joins two traits' methods, so it does not meet the question | At a call, bases are tried in order until one holds | The weakest contract both bases imply is their disjunction, which is the existing rule that a member states no clause its signature's clauses do not imply | **Recommended and implemented** |
 | Require the member to state its own clauses when two bases differ | Explicit, at the cost of writing the disjunction by hand | None | None | Sound | Rejected: it asks for what the rule above derives |
 
+Result clauses that meet this way can leave no result at all, and then the member can never return. The clauses that one member keeps are therefore judged together where it is declared, as the clauses of one declaration are:
+
+```js
+class Base { m(v: uint8): uint8 where return > 10 { return v; } }
+class Low extends Base { m(v: uint8): uint8 where return < 5 { return v; } }    // TypeError at the clause: no result satisfies it and Base's
+class Mid extends Base { m(v: uint8): uint8 where return < 50 { return v; } }   // fine: 11 to 49 satisfy both
+class Same extends Base { m(v: uint8): uint8 where return > 10 { return v; } }  // fine: repeats Base's clause, and could weaken it
+
+interface J { m(v: uint8): uint8 where return < 5; }
+class Both extends Base implements J {}          // TypeError at J, whose clause contradicts Base's
+interface K<N: uint8> { m(v: uint8): uint8 where return < N; }
+class Ten extends Base implements K.<10> {}      // TypeError at K.<10>: read as return < 10
+interface L extends K.<10>, K.<20> {}            // fine: below 10 satisfies both
+```
+
+An inherited clause reads the parameter at the same position whatever its name, and ```this``` as the receiver of the member. The declared result type takes part: with ```type Tiny = uint8 where this < 5```, a member that returns ```Tiny``` can never satisfy ```return > 10```. Entry clauses take none, as a base's entry is no guard of its results. An interface that extends two others and an intersection such as ```I & J``` are judged alike.
+
+A valid design refuses a member that can never return, accepts a clause that repeats or weakens an inherited one, answers the same way however the clauses meet, and reads only declarations the member already resolves.
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Leave it to each return | The class type-checks, every call throws, and the message names a clause that may be in another file | Eiffel and D join the two postconditions with AND and check them at run time | None | Sound, and an unusable member goes unreported | Rejected |
+| Require the member's own clause to imply the inherited one | Refuses ```return < 50``` in ```Mid```, though the two together are useful | SPARK requires the overriding postcondition to be stronger | An implication check, which is harder than finding an empty set | Contradicts the rule that a result clause adds an obligation | Rejected |
+| Judge one sequence and refuse only what no result satisfies | The error appears where the class is written | TypeScript refuses an interface whose bases disagree on a property. Rust never joins the methods of two traits, so the question does not arise there | One walk for each member that keeps clauses of two or more declarations | The judgment that one declaration's clauses already get | **Recommended and implemented** |
+| Refuse a clause that can never fail as well | An author who restates the inherited clause gets an error | None found | As above | A restated clause is no mistake, and it keeps its meaning if the base later drops its own | Rejected |
+
+The error belongs to a declaration that the author of the contradiction can edit, once, with the other clause named:
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| At the inherited declaration | Blames a clause that is right on its own, perhaps in a library | None found | None | The wrong place when several classes inherit it | Rejected |
+| At each call or return | Late, and repeated for every use | Contract languages that check at run time | None | The member is unusable whether or not it is called | Rejected |
+| At what brings the clauses together: the member's own clause or result type, else the entry of the heritage that adds the second clause | One error, next to the code that has to change | Rust reports a method stricter than its trait's at the ```impl``` and shows the trait's declaration beside it | None | The first place where both clauses are known | **Recommended and implemented** |
+| At both declarations | Two errors for one mistake | None found | None | Reports one contradiction twice | Rejected |
+
 #### A default its clause rejects
 
 A default is judged clause by clause. A clause that reads only parameters with defaults is evaluated at the declaration with those defaults, and one that fails means the default can never be taken:
