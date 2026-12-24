@@ -159,6 +159,23 @@ let d: [4].<uint8>; // [0, 0, 0, 0]
 
 ```var```, ```let```, and ```const``` accept the same annotations. A ```const``` normally requires an initializer, but a typed ```const``` may omit it and then takes the type's default - the same zero value a typed field without an initializer takes - fixed immutably at that value. The temporal dead zone is unchanged: accessing ```a``` above its ```let``` line remains a ReferenceError. The default value applies at the declaration, not before it.
 
+Assigning a ```const``` doesn't compile in typed code. Untyped code keeps the TypeError it throws when the line runs. The same goes for every other binding that can't be assigned: a ```using``` binding, a ```const ref```, an import, a type alias, the name of a class or a function expression inside it, and a ```const``` in a ```match``` pattern.
+
+```js
+class Vec { x: float32 = 0; operator+=(v: Vec) { this.x += v.x; return this; } }
+const limit: uint8 = 1;
+const position = new Vec();
+
+function f(step: Vec) {
+  // limit = 2;       // TypeError: limit is declared const
+  // limit += 1;      // TypeError: this stores the sum
+  position += step;   // Vec declares operator+=, which updates the value and assigns nothing
+  position.x = 4;     // a member of the value, not the binding
+}
+```
+
+A ```ref``` alias of a ```const``` may be read, and storing through it is the same error. See [stores to immutable bindings](immutable-binding-stores.md).
+
 ### typeof Operator
 
 ```typeof```'s behavior is essentially unchanged. All numerical types return ```"number"```. SIMD, rational, and complex types return ```"object"```.
@@ -3157,7 +3174,7 @@ For primitive strings, a reached write to `length`, or deletion of `length`, is 
 
 ### Typed Iteration and Generators
 
-A `for...of` binding and its uses in the body retain the declared yielded type of a structural iterable. The static iteration contribution supplies this type; indexed storage alone does not establish a replacement iterator's result. Incompatible annotated bindings are early errors without executing iterator hooks.
+A `for...of` binding and its uses in the body retain the declared yielded type of a structural iterable. The static iteration contribution supplies this type; indexed storage alone does not establish a replacement iterator's result. Incompatible annotated bindings are early errors without executing iterator hooks. So is iterating an instance of a typed class that declares no ```[Symbol.iterator]```, since [its instances are sealed](absent-protocol-hooks.md) and cannot be given one.
 
 Structural `yield*` carries two distinct contributions: values of non-completed steps reach the yield contract, while terminal values type the delegation expression. A done-only iterator contributes no yield. Real async iteration awaits the step result, and the typed async generator separately assimilates its outgoing yielded value; async-from-sync adaptation assimilates both yielded and terminal values. A terminal string is an error when the delegation result reaches a `uint8` destination, not merely when the result is discarded. Unknown selections, overloads or result properties stay conservative, and this projection does not infer arbitrary later resume/throw/return behavior.
 
@@ -3439,7 +3456,7 @@ class File {
 await using c: Connection = await connect();
 ```
 
-A ```using``` declaration is a compile-time TypeError when its resource type proves that acquiring a disposable resource cannot succeed. This includes a non-nullish primitive type and an object or class with a declared non-callable ```[Symbol.dispose]``` member, such as ```{ [Symbol.dispose]: uint8 }```. The check includes inherited members at their actual generic specialization and uses a getter's declared result without executing it.
+A ```using``` declaration is a compile-time TypeError when its resource type proves that acquiring a disposable resource cannot succeed. This includes a non-nullish primitive type and an object or class with a declared non-callable ```[Symbol.dispose]``` member, such as ```{ [Symbol.dispose]: uint8 }```. The check includes inherited members at their actual generic specialization and uses a getter's declared result without executing it. A typed class that neither declares nor inherits the member is refused too, its instances being sealed without it.
 
 The synchronous disposal call supplies no arguments. A known callable member is also rejected when every signature rejects that empty argument list, including a required parameter that cannot accept `undefined`. Defaults, optional parameters, admitted `undefined`, empty-compatible rests and a viable overload prevent that proof. The normal return value is ignored. This rule concerns the disposal call as well as acquisition, and applies before an unused body runs.
 
@@ -3580,6 +3597,20 @@ function use(s: Shape) {
 ```
 
 A method that a subclass supplies is declared in the base, as an abstract method where the base has no body for it. A member that every object has, such as ```toString``` and ```hasOwnProperty```, is a member of every class. ```new s.Thing()``` and a tagged template ```s.tag`...` ``` are calls in the same sense, and so is ```super.name()``` in an instance member, judged against the class the body extends.
+
+A member the language calls for the program is judged the same way. A loop, a spread and an array pattern call ```[Symbol.iterator]```, and ```using``` calls ```[Symbol.dispose]```, so each is an error over a class that declares no such member:
+
+```js
+value class Vec { x: float32 = 0; y: float32 = 0; }
+function f(v: Vec) {
+  const { x, y } = v;            // members are read by name
+  // const [x, y] = v;           // TypeError: a value of "Vec" is not iterable
+  // for (const c of v) {}       // TypeError
+  // using held = v;             // TypeError: "Vec" declares no [Symbol.dispose] method
+}
+```
+
+An array pattern also reads a class that converts to a tuple, by ```operator [float32, float32]()```. The receivers left alone are the ones left alone for a call. See [hooks a class never declares](absent-protocol-hooks.md).
 
 A typed class that declares no constructor takes no arguments. The constructor the language supplies for it accepts anything and uses nothing, so the arguments of ```new Point(1, 2)``` were dropped and the point was the default one. They are refused where the construction is written, by ```new```, by ```new.(...)``` and by ```super(...)```:
 
@@ -4143,6 +4174,17 @@ class Kennel extends Shelter {
 }
 ```
 
+An override replaces both halves at once. A derived property with only a getter has no setter, whatever the base declares, so code that stores through the base would throw. An override therefore supplies each half the inherited accessor has, and forwards the one it doesn't change:
+
+```js
+class Foster extends Shelter {
+  get resident(): Dog {}
+  set resident(value: Animal) { super.resident = value; } // Without this line, TypeError: Foster drops the setter
+}
+```
+
+A lost getter is allowed in one case, where the base's getter may return ```undefined``` already, since that is what the property then reads as. See [accessor overrides that drop a half](accessor-override-halves.md).
+
 Replacing an inherited field with an accessor of the same name, or the reverse, is a TypeError, for every class whose chain the checker sees, where either declaration is checked code. A field is an own property of every instance, so an accessor over it is never reached. A field over an accessor hides what the base declares of the member: a value typed as the base answers a read from the field, so what the getter promises, that it is computed, that it has no setter, that it answers a copy, does not hold of every value typed as the base. In a value class there is a third reason: a field occupies a slot in the base's memory layout and an accessor doesn't, so the substitution would change the layout of a type that already exists. A method is neither kind, so a field over an inherited method is judged by the method's contract instead. This is TypeScript's rule, errors 2610 and 2611.
 
 ```js
@@ -4388,6 +4430,31 @@ Constructing an array whose elements are all the same value. The argument of an 
 ```js
 let t = new [5].<MyType>().fill(1); // five of MyType(1)
 ```
+
+### Derived Constructors
+
+The constructor of a derived class has no ```this``` until ```super()``` makes one, and ```super()``` can do that once. JavaScript finds a mistake here when the class is constructed. In typed code a constructor doesn't compile if a path through it uses ```this``` first, ends without the call, or makes the call a second time:
+
+```js
+class Shape {
+  name: string;
+  constructor(name: string) { this.name = name; }
+}
+class Circle extends Shape {
+  radius: float32;
+  constructor(radius: float32, name: string | null) {
+    // this.radius = radius; // TypeError: this is used before super()
+    if (name === null) {
+      super('circle');
+    } else {
+      super(name);
+    }
+    this.radius = radius;
+  }
+}
+```
+
+Without the ```else``` the constructor could end with no ```this```, so it wouldn't compile. No condition is read, so ```if (c) super(1); if (!c) super(2);``` has to be written with an ```else``` too. Each constructor of an overloaded set makes its own call. A constructor that makes it from an arrow function is left to the run time. See [derived constructors](derived-constructor-initialization.md).
 
 ### Implicit SIMD Constructors
 
@@ -4809,7 +4876,7 @@ enum Counter: (float32) => float32 { Zero = x => 0, One = x => x + 1, Two = x =>
 
 An ```enum``` declared without a ```: Type``` annotation has underlying type ```int32```, so the enumerators of ```Count``` above are ```int32``` values numbered from 0.
 
-An enum type is a subtype of its underlying type, so no conversion happens at all: a ```Count``` is usable wherever its ```int32``` is, so arithmetic, indexing, and comparison on enum values need no cast. The reverse is explicit — ```Count(n)``` constructs the enumerator whose underlying value is ```n```, a checked conversion that is a ```TypeError``` when ```n``` is not one of the enumeration's values. This one-way rule, as in C#, Rust, and Swift, is what lets a bitmask index like ```comp / 32``` read directly while ```Component(id)``` stays a deliberate, validated step.
+An enum type is a subtype of its underlying type, so no conversion happens at all: a ```Count``` is usable wherever its ```int32``` is, so arithmetic, indexing, and comparison on enum values need no cast. The reverse is explicit — ```Count(n)``` constructs the enumerator whose underlying value is ```n```, a checked conversion that is a ```TypeError``` when ```n``` is not one of the enumeration's values. Where the value of ```n``` is known the answer is too, so ```Count(7)``` and ```Count('One')``` don't compile. This one-way rule, as in C#, Rust, and Swift, is what lets a bitmask index like ```comp / 32``` read directly while ```Component(id)``` stays a deliberate, validated step.
 
 An enumerator is checked where a declared type receives it as any value of its enum is, so ```const b: boolean = Count.Zero``` and ```let s: string = Count.Zero``` don't compile, as they wouldn't for a ```c: Count```, while ```let n: int32 = Count.Zero``` and ```let z: Count.Zero = Count.Zero``` do. The string case is an error even though the boundary would convert the value to ```"0"``` when it runs: the text is written ```String(c)```, and the key ```Count.toString(c)```.
 
@@ -4847,9 +4914,13 @@ Count['Zero']; // Count.Zero
 enum Sparse: uint8 { A = 10, B = 20 };
 Sparse[0]; // Sparse.A — the first enumerator, not the one whose value is 0
 Sparse(10); // Sparse.A — lookup by VALUE is the reverse conversion, and already has a spelling
+// Sparse[10]; // TypeError: 10 is not a position of Sparse, and Sparse(10) finds an enumerator by its value
+// Count.Zreo; // TypeError: Zreo is not an enumerator of Count
 ```
 
 The numeric index is the enumerator's **position**, which is the order ```keys()```, ```values()```, and ```entries()``` share. Looking one up by its underlying value is what calling the enum does, so an index that repeated it would leave the enumeration with no way to be read in order.
+
+An enumeration has the members its declaration lists and nothing can add one, so reading one that isn't there doesn't compile, in an expression, an annotation, a ```match``` clause or an object pattern without a default. ```'Zreo' in Count``` asks whether a name exists, and ```Count[key]``` with a key the checker can't establish is looked up when it runs. Updating a ```c: Count``` with ```c++``` doesn't compile either, the result being an ```int32```. See [the closed set of an enum](enum-closed-set.md).
 
 Get ```enum``` value as string:
 
@@ -5308,7 +5379,7 @@ A statement *diverges* when no path of control through it completes normally. Th
 - A block diverges when any statement in it diverges.
 - An ```if``` diverges when it has an ```else``` and both branches diverge.
 - A ```switch``` diverges when it's exhaustive - every enumerator, every direct subclass, or a ```default``` - and every case clause diverges.
-- ```while (true)``` and ```for (;;)``` diverge when no ```break``` targets them.
+- ```while (true)``` and a ```for``` without a test, such as ```for (;;)``` or ```for (let i = 0; ; i++)```, diverge when no ```break``` targets them.
 
 Divergence has two consequences. A case clause whose body diverges needs no ```break``` and is not a fallthrough, and a function whose body diverges satisfies a non-```void``` return type with no trailing ```return```. An empty case label - one with no statements before the next ```case``` - is not a fallthrough either; it shares the following clause's body, which is how several labels group onto one clause.
 

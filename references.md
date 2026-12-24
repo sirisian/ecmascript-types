@@ -138,6 +138,8 @@ Module-level reference bindings use the same read-through rule. Imports, re-expo
 
 A known readonly origin also survives a local reference alias. Borrowing and reading it remain legal, but a store through the alias is an early type error when the origin establishes that the write is forbidden. This covers updates, compound stores, destructuring and iteration targets as well as `=`. Readonly covers the member's own storage: replacing a readonly member differs from changing a writable child of an object it refers to. A child of a value the member holds inline is the member's storage, so a store to it is refused too; through an alias that refusal is made when the store runs.
 
+An alias of a `const` keeps its restriction in the same way, and so does an alias of a `const ref`, whatever that refers to. Reading it is fine, and a store through it is the error that a [store to the `const`](immutable-binding-stores.md) is.
+
 ```js
 function unused(o: { readonly x: uint8 }) {
   let ref p = o.x;
