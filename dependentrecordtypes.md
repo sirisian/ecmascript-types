@@ -474,6 +474,30 @@ function f(): Small { return 1; return 20; }       // not judged: the second ret
 
 A compound assignment is not such a boundary: in ```x += 20``` the result depends on ```x```, which is not a constant.
 
+The name of a constant counts as the constant, and the name of an array or an object only where [nothing else can have had it](generics.md#constant-arguments-at-a-call) since its literal was evaluated:
+
+```js
+type Full = { n: uint8 } where this.n > 10;
+const o = { n: 5 };
+let a: Full = o;   // TypeError
+const p = { n: 5 };
+p.n = 20;
+let b: Full = p;   // checked when it runs: p has changed
+```
+
+An argument is judged by the parameter that takes it, [whatever the form of the call](generics.md#constant-arguments-at-a-call), so a method, a constructor, a setter, an operator and ```g.call(undefined, 20)``` are alike. An expression that selects one of its operands is judged by each operand that it can produce:
+
+```js
+function pick(flag: boolean): Small { return flag ? 20 : 5; }  // TypeError at the 20
+let d: Small = true ? 5 : 20;                                  // fine: the 20 is never produced
+```
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Judge only an expression that is one constant | ```pick``` throws for one of its two arguments | None found | None | Sound | Rejected: the 20 is never a ```Small``` |
+| Judge every operand | ```true ? 5 : 20``` is refused | None found | None | Refuses a declaration that always succeeds | Rejected |
+| Judge each operand that can be produced | The examples above | Rust checks each arm of an ```if``` or a ```match``` against the type expected of it | None | The rule that already types such an expression by its operands | **Recommended and implemented** |
+
 A refinement of a refinement holds both predicates, and a constant enters it at the innermost base:
 
 ```js
@@ -484,14 +508,23 @@ let n: Mid = 20;  // TypeError: fails Low
 let k: Mid = 2;   // TypeError: fails Mid
 ```
 
-The predicate reads the value that is built and not the literal, here as when the program runs. In a union the constant is decided where one alternative alone can take it:
+The predicate reads the value that is built and not the literal, here as when the program runs. In a union the constant is refused where every alternative that can take it refuses it:
 
 ```js
 type Wrapped = uint8 where this + 250 < 10;
 let w: Wrapped = 10;        // admitted: the sum of a uint8 wraps to 4
 let u: Small | null = 20;   // TypeError: only Small takes a number
 let v: Small | uint8 = 20;  // admitted: 20 is a uint8
+type Big = uint8 where this > 100;
+let t: Small | Big = 50;    // TypeError: neither admits it
+let s: Small | Big = 105;   // admitted: 105 is a Big
 ```
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Leave it to the boundary where several can take it | ```t``` above throws when it runs | None found | None | Sound | Rejected: it was the first step |
+| Decide by the first alternative whose base takes it | ```s``` above is refused | None found | None | A union is a set, and its meaning would depend on the order written | Rejected |
+| Refuse where each that can take it refuses it | The examples above | Rust joins the ranges that the arms of a ```match``` cover in the same way | None | What the boundary answers for that value | **Recommended and implemented** |
 
 #### A refinement's default
 
@@ -814,7 +847,7 @@ On construction, this would throw if userRole doesn't match the allowed action.
 
 ```js
 type Email = {
-	to: string.<{ pattern: /@/ }>,
+	to: string.<{ pattern: /.+@.+/ }>,
 	subject?: string,
 	body?: string
 } where (this.subject?.length ?? 0) > 0 || (this.body?.length ?? 0) > 0;
@@ -822,7 +855,7 @@ type Email = {
 // The optional-field draft shape, written out since utility types like
 // TypeScript's Partial aren't part of the proposal:
 type EmailDraft = {
-	to?: string.<{ pattern: /@/ }>,
+	to?: string.<{ pattern: /.+@.+/ }>,
 	subject?: string,
 	body?: string
 };
@@ -878,4 +911,12 @@ At a boundary, the base is admitted or converted first. Nested predicates run fr
 
 A refinement changes no representation or object shape. Engines can share base layouts and specialize guards around a retained callback without attaching per-type properties to candidates. `Where` has an empty default and no arithmetic operator block, so fallback arithmetic sheds the predicate instead of promising that its result still satisfies it.
 
-A recursive alias retains the predicate at every recursive occurrence. Refining an alias does not supply a representation for a cycle made only of alias forwarding and refinement bases; such a cycle is still rejected. For generic aliases with multiple clauses, a clause that does not read `this` remains a specialization condition, while candidate-dependent clauses refine the resulting value type.
+A recursive alias retains the predicate at every recursive occurrence, so a constant is judged at each depth and a value is checked at each:
+
+```js
+type Node = { v: uint8, next: Node | null } where this.v > 0;
+let n: Node = { v: 1, next: { v: 2, next: null } };
+let m: Node = { v: 1, next: { v: 0, next: null } };  // TypeError: the inner node fails the clause
+```
+
+Refining an alias does not supply a representation for a cycle made only of alias forwarding and refinement bases; such a cycle is still rejected. For generic aliases with multiple clauses, a clause that does not read `this` remains a specialization condition, while candidate-dependent clauses refine the resulting value type.

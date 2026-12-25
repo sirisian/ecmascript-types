@@ -776,6 +776,129 @@ The error belongs to a declaration that the author of the contradiction can edit
 | At what brings the clauses together: the member's own clause or result type, else the entry of the heritage that adds the second clause | One error, next to the code that has to change | Rust reports a method stricter than its trait's at the ```impl``` and shows the trait's declaration beside it | None | The first place where both clauses are known | **Recommended and implemented** |
 | At both declarations | Two errors for one mistake | None found | None | Reports one contradiction twice | Rejected |
 
+#### Constant arguments at a call
+
+A clause that the constants of a call decide is judged where the call is written. The form of the call makes no difference, since each form passes its arguments to the parameters of one signature:
+
+```js
+function f(x: uint8): string where x > 10 { return 'f'; }
+class C {
+  constructor(x: uint8) where x > 10 {}
+  m(x: uint8): string where x > 10 { return 'm'; }
+  set level(x: uint8) where x > 10 {}
+  operator[](x: uint8): string where x > 10 { return 'at'; }
+}
+
+f(5);                  // TypeError
+new C(5);              // TypeError, and so for super(5) and new.(5)
+const d: C = 5;        // TypeError: the boundary converts 5 as new C(5) does
+const c = new C(15);
+c.m(5);                // TypeError
+c.level = 5;           // TypeError: the setter takes the value stored
+c[5];                  // TypeError: the operator takes the index
+function later(n: uint8): string { return f(n); }  // fine: judged when the call runs
+```
+
+A call that ```call```, ```apply```, ```bind```, ```Reflect.apply``` or ```Reflect.construct``` makes is judged as well, where the checker can tell that the program has not replaced the function that makes it, as [other operations of the library](standardlibrary.md) are.
+
+A parameter that the call leaves out reads as its default, or as ```undefined``` where it has none. A name in a pattern reads its part of a fresh literal, and a rest parameter reads the array of what it collects:
+
+```js
+function above(x: uint8, least: uint8 = 10): string where x > least { return 'above'; }
+above(5);              // TypeError: least is 10
+function range([low, high]: [uint8, uint8]): string where low < high { return 'range'; }
+range([9, 1]);         // TypeError
+function some(...xs: [].<uint8>): string where xs.length > 0 { return 'some'; }
+some();                // TypeError
+```
+
+A refinement that a parameter is declared with is judged for the same calls, as [a constant is](dependentrecordtypes.md#a-constant-is-decided-where-it-is-written) at any other boundary. The error of a clause is at the call, because its arguments are wrong together, and the error of a refinement is at the constant. Both name the clause. A call after a ```return```, or after another statement that cannot complete, never runs, so its arguments are not judged.
+
+A valid design refuses a call that would fail whenever it runs, never refuses one that can succeed, gives every form of a call one answer, and costs nothing when the program runs. The first question is where the judgment is made:
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| At each form of a call, by a rule of its own | ```f(5)``` is refused, while ```new C(5)```, ```c.level = 5``` and ```f.call(undefined, 5)``` throw when they run | None found | None | One contract with several answers, and each new form of call adds a gap | Rejected: the defect this section closes |
+| When the call runs, for every form | One rule, but a mistake that the text shows waits for a test that reaches it | C++26 evaluates ```pre``` when the call does, and earlier only within constant evaluation | None | Sound | Rejected: the call can never succeed |
+| In the type of the callee | A function with a clause could not be passed where one without is expected, and a clause over two parameters fits neither of their types | [Flux](https://flux-rs.github.io/flux/) writes refinements into the signatures of Rust functions and proves each call | A proof at each conversion between function types | Assignability would have to compare predicates | Rejected for clauses. It is what the type of a refined parameter says already |
+| Once, at the signature that the call selects, with the arguments it binds | The examples above | Clang's [```diagnose_if```](https://clang.llvm.org/docs/AttributeReference.html#diagnose-if) evaluates a condition over the parameters at each call and says nothing where it cannot. Dafny proves ```requires``` at every call. Rust declares no preconditions, but its ```unconditional_panic``` lint, an error by default, finds the constant operands of built-in operations that always panic | None when the program runs, and one evaluation while types are checked | The clause and the values are those that the run time would use | **Recommended and implemented** |
+
+A clause belongs to a function, so a constant is refused only where the call is known to reach that function. A method signature of an interface or an object type states the contract itself, whatever function is behind it, and so does an abstract method. A concrete function is known where nothing in the program can have put another in its place:
+
+```js
+const o = { m(x: uint8): string where x > 10 { return 'o'; } };
+o.m(5);                // TypeError where it is written
+
+const p = { m(x: uint8): string where x > 10 { return 'p'; } };
+p.m = (x: uint8): string => 'another';
+p.m(5);                // 'another': the function called has no clause
+```
+
+An imported name is followed to the function that its module declares, which only that module can replace, so with ```import { f } from './f.js'``` the call ```f(5)``` is refused unless ```f.js``` assigns to ```f```. A clause that reaches an object outside itself, as ```x > settings.limit``` does, is evaluated when the call runs, because the object can change before that. The class of a construction is known on the same terms as [everywhere else](class-origin-order.md). In a module or a function that is wherever nothing assigns its name. At the top level of a script any other script can assign it too, so after a call that may have run one the constructor is asked when the construction runs.
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| The function that the name suggests | Judges every constant call | Clang reads the declaration that a call names, which nothing in C can replace, and judges no call through a pointer | None | Refuses ```p.m(5)``` above, which returns | Rejected |
+| Signatures alone, since the type of a function has no clauses | ```f(5)``` waits for a run | A function value in Dafny carries its ```requires```, which a caller has to prove | None | Sound | Rejected: most calls are of a function that the text names |
+| Signatures, and a concrete function where the text shows that the call reaches it | The examples above | The rule that already decides a method's clause. Rust cannot replace a function item, so the question does not arise there | The effect analysis that the [checks of library operations](standardlibrary.md) rely on | Refuses no call that can succeed | **Recommended and implemented** |
+
+A name passes the value that it holds, which has the type that the name is declared with. An array or an object can change after its literal is evaluated, so a name passes a known one only where nothing else can have had it before the call:
+
+```js
+function wraps(x: any): string where x + 10 < 10 { return 'wraps'; }
+const limit: uint8 = 250;
+wraps(limit);          // fine: the sum of a uint8 is 4
+wraps(250);            // TypeError: the sum of a Number is 260
+
+function full(o: { n: uint8 }): string where o.n > 10 { return 'full'; }
+const low = 5;
+full({ n: low });      // TypeError
+const fresh = { n: 5 };
+full(fresh);           // TypeError
+const filled = { n: 5 };
+filled.n = 20;
+full(filled);          // judged when it runs
+```
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| A name stands for its initializer | ```wraps(limit)``` and ```full(filled)``` are refused though both return | None found | None | Reads a ```uint8``` as a Number, and an object as it no longer is | Rejected |
+| A name waits for a run | ```full({ n: low })``` is not refused, though a limit is what programs name | None found | None | Sound | Rejected |
+| A name stands for the value it holds, and for an object only until something else can have had it | The examples above | A ```const``` in Rust has the type it is declared with. rustc's [known-panics lint](https://doc.rust-lang.org/nightly/nightly-rustc/src/rustc_mir_transform/known_panics_lint.rs.html) follows the value of a local and gives up on one that is borrowed, since a write through the borrow would escape it | None when the program runs. While types are checked, one pass over the text finds the uses of each name | Reads what the call passes | **Recommended and implemented** |
+
+A spread passes a number of arguments that the text does not show, and an object spread binds parameters by name. A clause reads an argument beside a spread where the argument goes to the same parameter whatever the spread contributes, which is the rule for ```ref``` arguments:
+
+```js
+function g(x: uint8, y: uint8): string where x > 10 { return 'g'; }
+function h(u: any, s: Iterable.<uint8>): void {
+  g(5, ...u);          // judged when it runs: { x: 11 } binds x, and 5 goes to y
+  g(...[5, 1]);        // TypeError: the text shows the elements
+  g(5, ...s);          // TypeError: an iterable leaves the 5 where it is
+}
+```
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| A spread is positional, so what stands before it stays there | Judges the most calls | Python and Ruby write a spread of names differently from one of values. Rust spreads no arguments | None | Refuses ```g(5, ...{ x: 11 })```, which returns | Rejected |
+| A call with a spread waits for a run | ```g(5, ...s)``` is not refused | None found | None | Sound | Rejected: a rule for this exists |
+| By the destinations that no contribution changes | The examples above | The proposal's rule for reference arguments | None | Refuses only what fails for every contribution | **Recommended and implemented** |
+
+A constructor overrides nothing. It keeps no clause of the constructor it calls and need not imply one, and ```super``` is a call like any other:
+
+```js
+class A { constructor(x: uint8) where x > 10 {} }
+class B extends A { constructor() { super(5); } }  // TypeError at super(5)
+class D extends A {}
+new D(5);              // TypeError: D constructs with the constructor of A
+class E extends A { constructor(x: uint8) { super(20); } }
+new E(5);              // fine: A receives 20
+```
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Inherited, as the clause of a method is | ```new E(5)``` is refused, though A receives 20 | None found for construction. Substitution, the reason a method keeps a clause, needs a caller that holds the base type | None | Asks the clause of A about an argument of E | Rejected |
+| Each constructor states its own | The examples above | In Rust the ```new``` of a wrapper is a function of its own. Dafny checks a constructor where it is called | None | Each constructor that runs checks what it receives | **Recommended and implemented** |
+
 #### A default its clause rejects
 
 A default is judged clause by clause. A clause that reads only parameters with defaults is evaluated at the declaration with those defaults, and one that fails means the default can never be taken:
@@ -1157,6 +1280,24 @@ function pick<M: uint8>(): void { if (M > 100) { let a: A.<M> | null = null; } }
 pick.<5>();  // fine: the branch that applies A is not taken
 ```
 
+The arguments of an application need not be written. Those that a call infers for a function, or a construction for its class, are held to the same clauses and owe the same:
+
+```js
+function f<T: type>(x: T): void where T !== string {}
+f('a');        // TypeError, as f.<string>('a') is
+class K<N: uint8> where N > 100 { constructor(x: N) {} }
+new K(5);      // TypeError, as new K.<5>(5) is
+```
+
+A function infers from the types of its arguments. A class infers from the values that its constructor receives, so a construction is refused where it is written only where every value gives the same argument. The clauses of the class are otherwise checked when the construction runs, before the body of the class is evaluated:
+
+```js
+class L<T: type> where T !== string { constructor(x: T) {} }
+function make(x: string | uint8): void { new L(x); }
+make(5);       // fine: T is uint8
+make('a');     // TypeError when it runs: T is string
+```
+
 A valid design refuses an application with a type in its header that can never be evaluated, names the argument that is wrong, leaves what a body guards to the run time, gives a class, an alias, an interface and a function one rule, and asks nobody to write a clause twice. The first question is who answers for ```E.<5>```:
 
 | Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
@@ -1182,6 +1323,14 @@ The third is what the obligations of a header say to the rest of the declaration
 | Nothing: each is judged alone | ```G``` is accepted, and every application of it is refused | None found | None | Two clauses that contradict each other are refused, and two types that say the same are not | Rejected |
 | They are clauses like the written ones, for the body too | A test in the body that follows from a type in the signature becomes an error | Implied bounds are facts in a Rust or a Swift body | None | A body can run for arguments whose header was not evaluated, as when a call through ```any``` omits an optional parameter whose type applies ```A```. A clause that restates one of them could never fail and would be refused | Rejected |
 | They are judged with each other, with the clauses and with the defaults of the header, and establish nothing beyond it | The examples above | None found | The same list, read once where the declaration is written | Every application owes all of them, so a contradiction between them is one of the declaration | **Recommended and implemented** |
+
+The fourth is what an inferred argument is:
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| No application, since nobody wrote one | ```new K.<5>(5)``` is refused and ```new K(5)``` makes a ```K.<5>``` | None found | None | A class exists for arguments that its clause rejects | Rejected: the defect |
+| One by the static types of the arguments, for a class too | ```new L(x)``` above is refused for every ```x``` | None found | None | Disagrees with the run time, which infers from the value | Rejected |
+| One by what the call binds, once that is known | The examples above | Rust holds a bound against an inferred argument as against a written one | One evaluation for each specialization | The same clauses for the same bindings | **Recommended and implemented** |
 
 The last is what an argument of another domain is:
 
