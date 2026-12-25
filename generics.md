@@ -302,6 +302,19 @@ read(Composite.<{ x: uint16 }>({ x: 300 }), uint8(2));  // incompatible key
 
 Here `tag` fixes the width. Completion can offer a field of type `uint8` for a fresh key. A stored key keeps its width. A [singleton requirement](composite-singletons.md#a-direct-tag-and-a-stored-key) can test its exact immutable contents within that domain. For two direct arguments, `a: T` and `b: T`, both still contribute to the join. Each overload uses this same order with its own parameters. See [dependent inputs and overloads](dependent-overload-inputs.md#which-arguments-supply-a-binding).
 
+An instance of a class is matched as the application of the formal's class or interface that its heritage gives, as C++ deduces from the bases of an argument.
+
+```js
+class A<N: uint8> {}
+class B<K: uint8> extends A.<3> {}
+function f<N: uint8>(x: A.<N>): uint8 { return N; }
+
+f(new A.<5>()); // 5
+f(new B.<9>()); // 3, not the argument of B
+```
+
+A class can reach one interface with two different values. Taking the nearer one would make the answer depend on where `implements` is written, so such an instance supplies neither, as two arguments that disagree do. The call then has to say which it means, as Rust asks for an annotation where several implementations apply.
+
 An evaluated scalar constraint preserves the literal type of each admitted value. The scalar domain and the exact value both matter.
 
 ```js
@@ -641,7 +654,7 @@ What a pack binds is a tuple: ```swizzle.<0, 1>``` binds ```I``` to the tuple ty
 
 In the body, a *value* pack reads as a frozen fixed-extent array, one per specialization: ```I.length``` and ```I[k]``` are compile-time constants an engine folds, ```I.every(i => i < N)``` is the fragment's array method over constants, the original whatever the program later installs under its name, the ```where``` clause above is checked once per specialization within that fragment, ```where I.some(i => i > 300)``` over a ```[].<uint8>``` pack is refused at the declaration since no element can pass it, and the same array answers every read — ```I === I``` across calls of one specialization. A *type* pack reads as the type object of its tuple, as any type parameter reads as its type. This is the scalar rule of the sections above applied pointwise: a value parameter reads as its value, so a tuple of values reads as their array.
 
-A clause is also judged where it is written, before any specialization. A clause no binding of its parameters can satisfy (```where N > 300``` on a ```uint8``` parameter), one every binding satisfies (```where N >= 0```), and one the clauses before it contradict are errors at the declaration, on a class, an alias or a method as on a function. The clauses before a clause carry what they say about order to it over every ordered type and [however each test is written](#one-test-many-spellings), so ```where x > 5 where x < 3``` is refused for a ```float64``` as it is for an ```int32```, and ```where x > 5 where x is 3``` for both. An enum carries its enumerators one by one, so ```where l > S.a where l < S.b``` is refused where no enumerator lies between. NaN satisfies no comparison, so a clause over a floating value can never fail only once an earlier clause has excluded NaN, as ```where x > 5 where x > 3``` does. What the clauses carry is a set of intervals, not one: ```where x > 5 || x < -5 where x === 0``` is refused because the disjunction keeps both pieces, ```where x >= 5 where x <= 5 where x !== 5``` because the exclusion leaves nothing, in whichever order the clauses come, and ```where x > 5 && x < 10 where x === 20``` because an equality reads the set. A clause written in the ```if``` form carries what the conditional expression over the same test and branches would: the join of its branches under their test, over every place they read, with an absent ```else``` holding where the test fails and a branch written ```false``` contributing nothing. So ```where if (x > 5) { x > 10 } else { x < 2 } where x === 7``` is refused as ```where x > 5 ? x > 10 : x < 2 where x === 7``` is, and ```where if (x > 5) { false } where x > 5``` because the first clause leaves only the values that fail its test. A clause may settle a test that an earlier one left open, so the clauses before it are read again under what it says, as [clauses read again](#clauses-read-again) describes, and a contradiction is found in whichever order the clauses come. Where a place is of a refinement, that refinement's clauses are read before the first clause, as [dependent record types](dependentrecordtypes.md#clauses-over-a-refined-value) describes, so ```where x > 50 where x < 150``` is refused for a ```uint8 where this < 10 || this > 200```. The narrowing belongs to the clause sequence: an ordinary branch over a broad domain is not narrowed by order. Two places of the sequence are related as well as bounded, as [relations between two places](#relations-between-two-places) describes. An application inside a generic declaration whose arguments name that declaration's value parameters keeps the callee's clauses as obligations on them: one the enclosing domains and clauses rule out, as ```g.<M>()``` for ```g<N: uint8>() where N > 100``` inside ```h<M: uint8>() where M < 50```, can never hold and is refused where it is written, while one that can hold is checked at each specialization. The callee's clause is judged whole under the enclosing clauses, its parameters reading as the places and constants the application binds them to, so an equality, an inequality, a disjunction, a clause over two parameters, a conditional enclosing clause, and a class applied with ```new``` or through a static member are all judged, and ```h<M: uint8, N: uint8>() where N < 50 where M > 200 { g.<M>() }``` is accepted, g's ```N``` being h's ```M```. A clause that names no parameter at all is closed. It is judged as the same test in an ```if``` would be, so ```where 2 > 1``` is refused while an explicit ```where true``` or ```where false``` keeps its written meaning. Where a failing clause would refuse every use, the clause is also evaluated at the declaration and refused if it does not hold; one that holds stands, as a static assertion about the declarations it reads, such as ```where Reflect.isAssignable(Config, Base)```. A declaration that shares its name with overloads or specialization cases is not evaluated this way, since a failing clause only leaves it unselected. Rust draws the same line for a where clause that names no generic parameter: one that does not hold is an error at the item, and one that holds is accepted.
+A clause is also judged where it is written, before any specialization. A clause no binding of its parameters can satisfy (```where N > 300``` on a ```uint8``` parameter), one every binding satisfies (```where N >= 0```), and one the clauses before it contradict are errors at the declaration, on a class, an alias or a method as on a function. The clauses before a clause carry what they say about order to it over every ordered type and [however each test is written](#one-test-many-spellings), so ```where x > 5 where x < 3``` is refused for a ```float64``` as it is for an ```int32```, and ```where x > 5 where x is 3``` for both. An enum carries its enumerators one by one, so ```where l > S.a where l < S.b``` is refused where no enumerator lies between. NaN satisfies no comparison, so a clause over a floating value can never fail only once an earlier clause has excluded NaN, as ```where x > 5 where x > 3``` does. What the clauses carry is a set of intervals, not one: ```where x > 5 || x < -5 where x === 0``` is refused because the disjunction keeps both pieces, ```where x >= 5 where x <= 5 where x !== 5``` because the exclusion leaves nothing, in whichever order the clauses come, and ```where x > 5 && x < 10 where x === 20``` because an equality reads the set. A clause written in the ```if``` form carries what the conditional expression over the same test and branches would: the join of its branches under their test, over every place they read, with an absent ```else``` holding where the test fails and a branch written ```false``` contributing nothing. So ```where if (x > 5) { x > 10 } else { x < 2 } where x === 7``` is refused as ```where x > 5 ? x > 10 : x < 2 where x === 7``` is, and ```where if (x > 5) { false } where x > 5``` because the first clause leaves only the values that fail its test. A clause may settle a test that an earlier one left open, so the clauses before it are read again under what it says, as [clauses read again](#clauses-read-again) describes, and a contradiction is found in whichever order the clauses come. Where a place is of a refinement, that refinement's clauses are read before the first clause, as [dependent record types](dependentrecordtypes.md#clauses-over-a-refined-value) describes, so ```where x > 50 where x < 150``` is refused for a ```uint8 where this < 10 || this > 200```. The narrowing belongs to the clause sequence: an ordinary branch over a broad domain is not narrowed by order. Two places of the sequence are related as well as bounded, as [relations between two places](#relations-between-two-places) describes. An application inside a generic declaration whose arguments name that declaration's value parameters keeps the callee's clauses as obligations on them: one the enclosing domains and clauses rule out, as ```g.<M>()``` for ```g<N: uint8>() where N > 100``` inside ```h<M: uint8>() where M < 50```, can never hold and is refused where it is written, while one that can hold is checked at each specialization, and so are those that [the types of a header](#what-an-application-owes) make. The callee's clause is judged whole under the enclosing clauses, its parameters reading as the places and constants the application binds them to, so an equality, an inequality, a disjunction, a clause over two parameters, a conditional enclosing clause, and a class applied with ```new``` or through a static member are all judged, and ```h<M: uint8, N: uint8>() where N < 50 where M > 200 { g.<M>() }``` is accepted, g's ```N``` being h's ```M```. A clause that names no parameter at all is closed. It is judged as the same test in an ```if``` would be, so ```where 2 > 1``` is refused while an explicit ```where true``` or ```where false``` keeps its written meaning. Where a failing clause would refuse every use, the clause is also evaluated at the declaration and refused if it does not hold; one that holds stands, as a static assertion about the declarations it reads, such as ```where Reflect.isAssignable(Config, Base)```. A declaration that shares its name with overloads or specialization cases is not evaluated this way, since a failing clause only leaves it unselected. Rust draws the same line for a where clause that names no generic parameter: one that does not hold is an error at the item, and one that holds is accepted.
 
 A clause reads only its declaration's own inputs. A method's clause may read its receiver through ```this``` and ```super```, judged against the class's instance type, an object literal's type, or the interface that declares the signature, and checked at each call, as Eiffel's preconditions, Dafny's ```requires``` and C++26 contracts may; a function without a receiver may not, and no clause reads ```new.target``` or contains ```await``` or ```yield```. A default its own clause rejects, such as ```function f(i: uint32 = 5) where i > 10```, can never be taken and is an error where it is written. A setter and a constructor declare no result, so neither takes a contract over ```return```. An operator definition takes clauses as a method does, over its operands, its receiver and its result. An operator in a ```primitive``` block reads that primitive as its receiver. Where the program applies a generic declaration, its applications decide its clauses, each reporting what evaluating them finds, and a value generic reads in a clause as the literal its value is. A method's clause over its class's value parameters is judged as a clause of the class, and every clause of a declaration nested in a generic one is judged under the clauses around it, as the next section describes; a default inside a parameter's pattern is checked as a parameter's is; and a function declared ```never```, like one declared ```void```, takes no contract over ```return```. A generic parameter is immutable: assigning one, in a clause or a body, is an error where it is written.
 
@@ -1072,6 +1085,111 @@ A valid design refuses an application that no value can be of at the place where
 | Refuse a written application by the type it denotes | The examples above | Rust expands an alias and checks the bounds of what it names where the alias is used. ```const { assert!(N > 0) }``` is the nearest form for a value, and is reported when the item is instantiated | One reading of the clauses for each written application | An alias is the type it names | **Recommended and implemented** |
 | Refuse every application, those a specialization forms included | ```f.<0>()``` fails in the body of ```f```, whose author did nothing wrong | Rust's post-monomorphization errors | One reading for each specialization | A body that guards the case, or never reaches it, is refused | Rejected |
 | Refuse an application whose clause every value satisfies too | ```AtLeast.<0>``` is refused | None | The same reading | A generic declaration is written for all its arguments | Rejected |
+
+#### What an application owes
+
+An application is held to the clauses of what it applies. Inside a generic declaration its arguments can name that declaration's value parameters, and then the clauses are judged for the values the parameters can have there:
+
+```js
+class A<N: uint8> where N > 100 {}
+
+class B<M: uint8> where M < 50 {
+  a: A.<M> | null = null;                      // TypeError: no M is below 50 and above 100
+  m(): void { new A.<M>(); }                   // TypeError
+}
+type T<M: uint8> = { a: A.<M> } where M < 50;  // TypeError
+class C<M: uint8> where M < 150 {
+  a: A.<M> | null = null;                      // fine: each application of C decides
+}
+```
+
+A function, a method, a class, an alias and an interface are alike in this, and so are an expression and every type, each application within a type being judged by itself. A clause that the known arguments decide is decided, whatever the others are:
+
+```js
+class P<N: uint8, K: uint8> where K > 5 {}
+class D<M: uint8> { p: P.<M, 1> | null = null; }  // TypeError: K is 1 for every M
+```
+
+An argument is converted to the domain of the parameter that receives it, so it is read there too:
+
+```js
+class Q<N: uint8> {}
+function f<M: uint16>(q: Q.<M>): void where M > 200 {}  // fine: 201 to 255 are of uint8
+function g<M: uint16>(q: Q.<M>): void where M > 300 {}  // TypeError: no such M is a uint8
+```
+
+The types in a declaration's header make applications of their own: what a class extends and implements and the types of its members, the bases and members of an interface, the type an alias names, and the parameters and result of a function. An application owes what they owe, with its arguments in the place of the parameters, through as many declarations as there are:
+
+```js
+class E<M: uint8> { a: A.<M> | null = null; }
+type F<M: uint8> = { e: E.<M> | null };
+
+let e: E.<5> | null = null;    // TypeError: E.<5> applies A.<5>, and A needs N > 100
+let f: F.<5> | null = null;    // TypeError, by way of E.<5>
+let h: F.<200> | null = null;  // fine
+```
+
+```E``` does not have to repeat the clause of ```A```. It may, and a clause that repeats what a header owes is no error.
+
+Types of one header that contradict each other leave the declaration without a valid application, so the later one is refused where it is written. So are a member's clause and a default that the header's types reject:
+
+```js
+class Low<N: uint8> where N < 9 {}
+class G<M: uint8> { a: A.<M> | null = null; b: Low.<M> | null = null; }  // TypeError at Low.<M>
+class H<M: uint8> { a: A.<M> | null = null; m(): void where M < 50 {} }  // TypeError: m can be called on no H
+class I<M: uint8 = 5> { a: A.<M> | null = null; }                        // TypeError: the default can never be taken
+```
+
+A member's own clause over the parameters of its class says for which applications the member can be called. Where it fails, the signature of the member owes nothing:
+
+```js
+class J<M: uint8> {
+  big(a: A.<M>): void where M > 100 {}
+  size(): uint8 { return M; }
+}
+new J.<5>().size();  // fine: nothing can call big on a J.<5>
+```
+
+A body owes nothing at the application. It can choose by its parameters what it applies, so it is judged when its declaration is specialized, and only under the clauses that the declaration states:
+
+```js
+function pick<M: uint8>(): void { if (M > 100) { let a: A.<M> | null = null; } }
+pick.<5>();  // fine: the branch that applies A is not taken
+```
+
+A valid design refuses an application with a type in its header that can never be evaluated, names the argument that is wrong, leaves what a body guards to the run time, gives a class, an alias, an interface and a function one rule, and asks nobody to write a clause twice. The first question is who answers for ```E.<5>```:
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Nobody, before the specialization is evaluated | ```E.<5>``` type-checks and throws from the type of a field, in a class the caller may never have read | C++ templates without constraints | None | Sound, but ```A.<5>``` is an early error and an alias or a wrapper of it is not | Rejected: the defect this section closes |
+| ```E```, which must state clauses that imply those of ```A``` | Every wrapper copies the clauses of what it wraps and changes when they do | Rust, C#, Java and TypeScript ask it for type bounds. A bound is a name, and a clause here is an expression over values | A proof of implication for each application in a header | Implication between arbitrary expressions cannot be decided, so correct wrappers would be refused | Rejected |
+| The application, which owes what the header owes | The examples above | Swift infers the requirements of a function from the types in its signature, though not those of a struct from its fields. Rust accepted the idea as implied bounds (RFC 2089) and has it for lifetimes, supertraits and associated types only. C++ forms the declarations of a class template's members with the class, and their bodies when they are used | The types of a header are evaluated with the specialization in any case. A checker keeps one list of obligations for each declaration | Refuses what the evaluation of the header would, at the argument that is wrong | **Recommended and implemented** |
+| The application, which owes what the bodies owe too | ```pick.<5>()``` is refused for a branch that it never takes | C++ added ```if constexpr``` to leave such a branch out | A walk of every body that an application reaches | A body may guard the case or never run | Rejected |
+| As recommended, with the inherited clauses added to what reflection lists | ```E``` would list a clause that nobody wrote on it | Swift prints inferred requirements as part of a generic signature | Stored with every declaration | Two declarations with different clauses would reflect alike | Rejected: the message names the declaration that states the clause |
+
+The second is what a member's own clause says of its signature:
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Nothing: the signature is owed for every application of the class | A class cannot offer a method for some of its arguments | C++ evaluates the parameter types of a constrained member with the class, whatever its ```requires``` clause says | None | ```J.<5>``` would be refused for a method that nobody can call on it | Rejected |
+| For which applications it is owed | The example above | A ```where``` clause on a method in Rust or in a Swift extension bounds its signature and leaves the type without that method elsewhere | One evaluation of the clause before the signature's | The clause and the signature agree about which applications have the member | **Recommended and implemented** |
+| The signature is owed by each call alone | ```class D<M: uint8> { m(a: A.<M>): void {} }``` accepts ```D.<5>```, and every call of ```m``` fails | None found | None | An unusable member goes unreported where the argument is written | Rejected |
+
+The third is what the obligations of a header say to the rest of the declaration:
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| Nothing: each is judged alone | ```G``` is accepted, and every application of it is refused | None found | None | Two clauses that contradict each other are refused, and two types that say the same are not | Rejected |
+| They are clauses like the written ones, for the body too | A test in the body that follows from a type in the signature becomes an error | Implied bounds are facts in a Rust or a Swift body | None | A body can run for arguments whose header was not evaluated, as when a call through ```any``` omits an optional parameter whose type applies ```A```. A clause that restates one of them could never fail and would be refused | Rejected |
+| They are judged with each other, with the clauses and with the defaults of the header, and establish nothing beyond it | The examples above | None found | The same list, read once where the declaration is written | Every application owes all of them, so a contradiction between them is one of the declaration | **Recommended and implemented** |
+
+The last is what an argument of another domain is:
+
+| Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
+| --- | --- | --- | --- | --- | --- |
+| An error, unless the domains are assignable | A wrapper over ```uint32``` cannot apply what takes a ```uint8```, and nothing converts a parameter in a type | Rust requires a const argument to have the parameter's exact type | None | Refuses what a specialization accepts, since a literal argument converts | Rejected |
+| The enclosing parameter, read at its own domain | ```N + 1 > 255``` is judged as ```uint8``` arithmetic though ```N``` is a ```uint16``` | None | None | Refuses applications that hold, and compares two parameters of one domain as if they had two | Rejected |
+| The value that the conversion gives, at the receiving domain | The examples above | C++ converts a template argument when it is known, and refuses one that would narrow | One conversion for each argument, as for a literal | What the specialization binds. An order between two parameters survives a conversion that keeps every value | **Recommended and implemented** |
 
 ### Generic Function Types and Signatures
 
