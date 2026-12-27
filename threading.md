@@ -56,6 +56,29 @@ A pending promise by itself contributes no job. If the work must finish, return 
 
 The thread adopts its result once. A throwing ```then``` getter rejects the handle after the drain. Publishing the result never looks up ```then``` a second time on the caller. Directly returning the thread's own handle rejects with ```TypeError``` instead of waiting on itself.
 
+## Can a type builder start a thread?
+
+No. A type can be computed while checking an uncalled function and reused at many call sites. If computing it started a worker, the number and timing of launches would depend on the checker and its cache. Even reading a thread-local value could give the same type expression a different answer on another thread.
+
+```js
+function choose() {
+  if (false) Thread.parallelFor(0, 1, () => {});
+  return uint8;
+}
+type Bad = choose(); // type error, even with the branch untaken
+
+function chooseLocal(Thread) {
+  return Thread.parallelFor();
+}
+type Good = chooseLocal({ parallelFor() { return uint8; } });
+```
+
+The first builder reads the ambient `Thread` binding. The second reads its parameter and calls an ordinary method. The same distinction applies to `Lock`, `Condition`, `ThreadLocal` and `Atomics`. An immutable alias or an imported helper still depends on the binding it came from. A tool can point to that read when it checks the builder.
+
+The [compile-time library rule](https://sirisian.github.io/proposal-runtime-types/#sec-fragment-library) also applies when only evaluation reveals the target. A saved `callThread`, a computed call to either parallel operation, and a call through `Reflect.apply` all reach the same check. A user-defined method named `callThread` is ordinary code. The actual built-in throws a `TypeError` before starting a worker. An enclosing check can report this as a type error or, for a preprocessor, a syntax error.
+
+The rule covers constructing locks, conditions and thread locals, operating on existing ones, releasing a holding, disposing a guard, reading or writing `.value`, and performing atomic operations including `waitAsync`. An unsuccessful attempt cannot register a waiter, consume a release or extend a reference's lifetime. The rule applies while computing defaults, enum values, `constant` blocks and replacements too. Ordinary calls and ordinary parameter defaults keep their runtime behavior.
+
 ## The shared heap
 
 Spawned threads run in the same realm. ```globalThis``` is the same object, there is one ```Array```, one ```Object.prototype```, one copy of each of your classes, and one already-executed module graph. ```x instanceof Foo``` is true on every thread because there is exactly one ```Foo```. Spawning a thread costs a thread - a native stack and some per-thread allocator state - not another copy of your program's startup, so a thread per request or per connection is a reasonable thing to do rather than something to avoid.
