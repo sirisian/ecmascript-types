@@ -31,7 +31,30 @@ The ```options``` bag is optional, so the first argument has to be classified. I
 
 When the selected `callThread` intrinsic and argument mapping are established, its forwarded inputs are checked against the function's ordinary contract before launch. A non-Object first argument cannot be a bag; an admitted Object parameter takes precedence over options. Uncertain classification stays dynamic unless every possible mapping fails. Replaced methods use their own behavior, references decay at the built-in boundary, and this input judgment does not change scheduling, cancellation or the returned Promise.
 
-The thread ends when the function does. It runs to completion, adopts the result if it is a thenable, drains its own microtask queue, and only then posts the settlement home - so everything the thread did, including everything its trailing microtasks did, is visible to whoever awaits the handle. Work the thread scheduled with the host rather than the language, a pending timer say, is the host's business to define; what a host may not do is change what the handle means.
+## What does joining a thread wait for?
+
+The function runs on the new thread. If it returns a promise or thenable, the thread waits for its outcome. Before it posts the outcome to the caller, the thread finishes its queued microtasks, including any further microtasks they queue. If cancellation interrupted suspended functions, it also waits for those functions to finish unwinding. This applies to a throw or rejection as well as a normal return.
+
+```js
+const events = [];
+
+function run() {
+  Promise.resolve().then(() => {
+    events.push("first");
+    Promise.resolve().then(() => events.push("second"));
+  });
+  return "result";
+}
+
+run.callThread().then(value => events.push(value));
+// Once the handler runs, events is ["first", "second", "result"].
+```
+
+In this example the second job does not even exist when the function returns. A single job posted at the end of the queue could run ahead of it. Instead, the thread checks its queue after every job. Other threads can take turns in between. A chain that keeps adding work forever can keep the handle pending forever.
+
+A pending promise by itself contributes no job. If the work must finish, return its promise or ```await``` it in the thread function. This includes work started by a trailing callback. A later failure in a separate callback belongs to that callback's promise. It cannot change the function's recorded outcome. A timer or I/O request that has yet to post a job is subject to the host's rules.
+
+The thread adopts its result once. A throwing ```then``` getter rejects the handle after the drain. Publishing the result never looks up ```then``` a second time on the caller. Directly returning the thread's own handle rejects with ```TypeError``` instead of waiting on itself.
 
 ## The shared heap
 
@@ -49,7 +72,9 @@ A note on what this deliberately is not. Rust's ```Send```/```Sync``` and Swift'
 
 ## Promises across threads
 
-A promise is an ordinary heap object, so it is shared like everything else: any thread may settle it, and any thread may attach to it. What is *not* shared is where the reaction runs. A reaction runs on the thread that created it - the thread that called ```.then()```, or the thread suspended at the ```await```. Each thread drains its own microtask queue, and queues never interleave jobs from other threads. Settling from another thread posts the reaction to its home queue; the settle happens-before the reaction runs, so everything the settling thread did is visible to it. Attaching a handler to an already-settled promise enqueues on the attaching thread, which is what it already does today. There is no exception for the handle returned by ```callThread```: it settles wherever it was created, which is the thread that called ```callThread``` and awaited it, so a join behaves the way you expect for the same reason everything else does.
+Any thread with a promise can settle it or attach a handler. The handler runs on the thread that attached it. The same rule keeps a suspended ```await``` on its own thread. A job posted to the thread before it closes joins the queue, including a job posted by another thread during the drain. Once the queue closes, a late settlement cannot restart it or run its handlers elsewhere. Other observers still get their results. A promise depending on a handler that never runs can stay pending.
+
+A ```callThread``` handle normally settles on the caller. Suppose a worker starts a child, shares the child's handle, then exits. The child can finish independently. If the caller can no longer receive the settlement, the main thread publishes it. Each observer's handler still belongs to the thread that attached it. The child's writes before publication are visible to any thread that observes the result.
 
 The alternative - running reactions on the settling thread, skipping the hop back - is cheaper per operation and was the earlier design here, but it does not survive contact with ```await```. Consider:
 
@@ -140,9 +165,13 @@ const tls = new ThreadLocal.<uint32>(); // ThreadLocal.<T>: .value is a T, indep
 
 Since it is non-recursive, acquiring it while already holding it has to mean something, and what it means depends on whether the acquisition can still make progress. A *blocking* self-acquire cannot: the thread that would have to release is the thread now parked, so it is a certain deadlock, and it throws a ```TypeError``` rather than hanging - the same choice the platform already made when ```Atomics.wait``` on the main thread became an error rather than a frozen tab. The owner is known anyway, because ```Condition.wait``` has to check it. An ```asyncHold``` while holding is *not* a deadlock - the acquisition simply queues, and the current holder may release from a later job before anyone awaits it - so it is allowed and queues. The ```release``` from ```asyncHold``` may be called once, by the thread that received it: a second call or a call from another thread is a ```TypeError```, because tolerating a stale release would unlock a critical section that by then belongs to somebody else, which is the one failure a lock exists to prevent.
 
-A thread waiting for ```asyncHold()``` can be cancelled. If the abort reaches it before the promise is fulfilled, the promise rejects with the abort reason. This also covers the gap between choosing a waiter and delivering its release function. The lock can then go to another waiter. Cancelling a queued second acquisition leaves the first one alone, even on the same thread. Selecting the request reserves the lock. The owner receives the release function by direct fulfillment, so an inherited ```then``` cannot intercept it. Once the promise is fulfilled, the owner still has to call ```release()```, normally in a ```finally``` block.
+A thread waiting for ```asyncHold()``` can be cancelled. If the abort reaches it before the promise is fulfilled, the promise rejects with the abort reason. This also covers the gap between choosing a waiter and delivering its release function. The lock can then go to another waiter. Cancelling a queued second acquisition leaves the first one alone, even on the same thread. Selecting the request reserves the lock. The owner receives the release function by direct fulfillment, so an inherited ```then``` cannot intercept it. Once the owner receives the release function, it has to call ```release()```, normally in a ```finally``` block.
 
-A lock can be granted before the owner receives the release function. Track each grant separately. A job unrelated to this grant can run in between, and another thread might even see the function. Neither gives the owner a chance to release. If an async helper simply returns ```lock.asyncHold()```, forwarding the promise also leaves the grant undelivered until the owner receives the function. If the owner exits before delivery, return the unused grant. Once the owner receives the function or uses the holding, only the program releases it. Pending lock and condition requests are withdrawn on exit and reject with ```TypeError```, which another thread holding the promise can observe.
+A lock can be granted before the owner receives the release function. Track each grant separately. A job unrelated to this grant can run in between, and another thread might even see the function. Neither gives the owner a chance to release. If an async helper simply returns ```lock.asyncHold()```, forwarding the promise also leaves the grant undelivered until the owner receives the function. If the owner exits before delivery, return the unused grant. Once the owner receives the function or uses the holding, only the program releases it. Returning the acquisition promise as the thread result also leaves the grant unused unless the owner takes delivery.
+
+A queued grant runs during the drain. If the owner exits with the grant still unused, its promise stays fulfilled and the release function is stale. Another thread calling it gets a ```TypeError```. A request still blocked when the queue closes is withdrawn. Its promise rejects with ```TypeError```, which another thread holding the promise can observe. This withdrawal rule also applies to pending condition and typed atomic waits. A departed waiter cannot consume a later notification.
+
+If ```Atomics.notify``` has already counted a waiter, that wait has won the race with cancellation or exit. Its promise still fulfills with ```"ok"``` for surviving observers. If the worker can no longer run the settlement job, the main thread publishes it, just as for a child handle. The worker's own handle can still reject with the abort reason.
 
 ```hold``` returns whatever its callback returns, and releases on the way out whether the callback returned or threw. The closure passed to ```hold``` does not escape the call, so an engine allocates nothing for it and may inline the critical section, though the closure cannot be marked ```inline``` for the reason a ```ref``` callback cannot. ```acquire``` is the same lock without the callback: it returns a disposable guard, and ```using``` releases it at the end of the block, which reads better when the critical section wants an early ```return``` or spans a ```try```. Disposing a guard twice is a ```TypeError``` for the same reason releasing twice is. A guard is also where the type system can help in a way a callback cannot: a guard type the checker requires to be consumed by ```using``` turns forgetting to release into a type error rather than a deadlock at runtime.
 
@@ -193,6 +222,8 @@ Abort is observed at the points where the thread is already suspending or about 
 
 Observing it throws ```signal.reason``` out of whatever operation was pending. That is an ordinary abrupt completion: ```finally``` blocks run, ```using``` declarations dispose, locks taken by ```hold``` release, and if it reaches the top of the thread function the handle rejects with it. Cancellation does not tear the thread down where it stands - the model that ```Thread.stop``` and ```Thread.Abort``` were both removed from their languages for, because destroying a thread mid-update leaves exactly the invariants a lock was protecting broken.
 
+If the function's outcome has already been recorded, an abort cannot replace it or discard the trailing jobs. Pending cancellation-aware operations can still receive the abort. Once the queue closes, even an abort before the caller observes the handle is too late to affect the thread.
+
 ### Cancellation inside a critical section
 
 An ordinary ```await``` is a cancellation checkpoint even if its input never settles. The awaiting function resumes on its own thread with the abort reason thrown at the ```await```. If a reaction is queued but has not resumed the function yet, that reaction delivers the reason. The input promise and its other observers keep their ordinary behavior.
@@ -224,6 +255,10 @@ const handle = update.callThread({ signal: controller.signal }, pending);
 Suppose the caller aborts after ```update``` reaches ```await ready```. The owner restores ```state.first``` before releasing. A second user of the lock cannot see the partial update. An uncaught reason rejects the handle, a catch can return a value, and a throw during cleanup can replace the original failure. The caller does not run the owner's cleanup inside ```abort()```.
 
 Cancellation is delivered once through a suspended computation. A directly awaited helper on the same thread can finish its own ```finally```, including further awaits, before the caller continues. The same applies when an async function forwards a promise through the built-in ```then```. An arbitrary thenable or a combinator like ```Promise.race``` does not establish that relationship. Direct awaits of a pending lock, condition or atomic wait receive that operation's outcome. In particular a condition waiter must get its lock back before it can unwind. New waits on a cancellation-aware primitive still see the aborted signal.
+
+Suppose two functions are running under ```Promise.race``` and one of them holds a lock. The outer function can catch the abort and return while the lock owner is still awaiting cleanup in ```finally```. The caller must be able to rely on that cleanup running before the thread exits. The worker therefore keeps every async body suspended at the first delivery alive through its return or throw. For an async generator this covers its current request through the next yield, return or throw. The outer function does not have to wait for each branch before it can run its own handler. The thread waits before publishing the handle.
+
+This includes a suspended helper whose promise was ignored. A cleanup that never finishes can keep the handle pending. Starting another task in a handler does not by itself extend the wait. Use ```await``` inside the cleanup if the task must finish before exit. Returning an unrelated, still pending promise from an interrupted helper ends that body. Ordinary adoption still applies if the thread function returned it or another interrupted function is awaiting it.
 
 Keep release in ```finally``` or use a scoped guard when blocking is permitted. An abort cannot establish that a partial update is safe to publish. Forgetting to release a delivered holding can still deadlock. Cancellation gives no extra lifetime to a reference across suspension.
 
