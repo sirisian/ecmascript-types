@@ -43,6 +43,8 @@ This preserves the existing Proxy policy. Its incoming check, a store independen
 
 Owned Array and fixed-tuple element checks can use this continuation, including their ordinary final definition. Scalar-rest planning, different simultaneous backing requirements, arbitrary exotics and backing-specific stores retain their separate observation and publication requirements; this is not permission to bypass them.
 
+For [prepared insertion items](array-numeric-arguments.md#when-are-insertion-arguments-checked), the check for one destination begins before the write. An uninterrupted ordinary `push(item)` reads a structural getter once across preparation, assignment and definition. The original Array species getter and allocation leave the check usable. A later conversion, custom species callback or setter that can run user code breaks that continuity. Check the prepared object's membership afresh and acquire any newly reached storage. Reject lost membership. Never replay the argument expression, retry the converting constructor or make a second value copy to repair it. A new independent destination obligation still applies.
+
 ## Failed membership before successful admission
 
 This continuation forwards an already successful check. Before success, a receiving operation retains its raw structural inputs across failed membership and conversion under [failed-membership-observations.md](failed-membership-observations.md). That separate record preserves values, not admission, backing or reference authority. It also distinguishes operation-owned writes from independent reentry and required post-write observations; it cannot justify skipping the first receiving check here.

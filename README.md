@@ -952,6 +952,21 @@ Array-method diagnostics require proof that the call selects the intrinsic. Own 
 
 The original `push`, `unshift`, `splice` and `fill` use [the numeric context of each destination](array-numeric-arguments.md). With `const x = 9007199254740993` and `const a: [].<uint64> = []`, both `a.push(x)` and `a["push"](x)` store exactly 9007199254740993. This holds even if the method is known only at runtime. An untyped replacement receives the ordinary Number 9007199254740992. Argument effects can change the array, but the call keeps the function it already selected. The indices and counts of `splice` and `fill` keep their usual coercions.
 
+The original `push`, `unshift` and `splice` check the supplied items of an owned typed array together. The method first checks length, index and movement constraints. It then takes the items in order at their actual destination types, before looking up the species, moving elements or changing storage. [Ordered scalar rests](scalar-rest-storage.md) that depend on the whole sequence keep their checks at the writes.
+
+```js
+const xs: [].<uint8> = [1, 2, 3];
+const input: any = [4, "bad"];
+try { xs.splice(1, 1, ...input); } catch (e) { /* TypeError */ }
+// xs is still [1, 2, 3].
+
+Object.defineProperty(xs, "2", { writable: false });
+try { xs.splice(1, 2, 4, 5); } catch (e) { /* TypeError */ }
+// Both items fit. The second write fails, leaving [1, 4, 3].
+```
+
+Argument evaluation, iteration and user conversions keep their effects. Even a failed call can therefore change the array through user code. `fill` remains repeated assignment. It takes its value at each reached write and skips conversion on an empty range. See [when insertion arguments are checked](array-numeric-arguments.md#when-are-insertion-arguments-checked).
+
 The original `with` and `toSpliced` also use [the numeric context of the copy](copy-numeric-arguments.md). With `const a: [1].<uint64> = [1]`, both `a.with(-1, x)` and `a.toSpliced(0, 1, x)` preserve every digit of `x` above. The first result keeps the fixed extent. The second can grow. For a tuple, `with` takes the replacement at the selected position after checking the index. The positions alone give `toSpliced` no insertion type. It reads the prefix before taking the inserted items and the suffix afterwards. Neither method reads the elements it replaces or removes.
 
 The original `includes`, `indexOf` and `lastIndexOf` take [one search argument at the comparison type](search-numeric-arguments.md). Given `const a: [].<uint64> = [x]` and `const b: any = a`, `a.includes(x)`, `a["includes"](x)` and `b.includes(x)` all find the same integer. With `const y: any = x`, `a.includes(y)` misses because `y` already holds the rounded Number. A tuple searches at the union of its position types. A window uses the element type it exposes. The start index keeps its ordinary meaning.
@@ -983,7 +998,7 @@ Owned typed Array elements must be own data properties. Acquiring that storage r
 
 Acquiring owned array or tuple storage from a compatible sparse Array explicitly initializes missing own elements from their admitted values while preserving identity. A hole supplies `undefined`, not a type default; inherited values are retained without replaying getters. Pure `is` checks do not initialize storage. Publication follows successful materialization and revalidation, and failures preserve earlier ordinary effects. See [sparse incoming admission](sparse-storage-admission.md) for descriptors, reentry, and the decisions.
 
-An indexed write that grows typed storage initializes skipped positions from their actual defaults before publishing the new tail. A new own data element defined without a value uses its type's default; explicit `undefined` is still a supplied value. Growing `unshift` and `splice` keep their new tail definitions private until the new extent is initialized, so inserting supplied functions does not require function defaults. Existing-element writes and independent callback effects remain visible on failure. Capacity and reference invalidation change only when growth publishes. See [insertion initialization](array-insertion-initialization.md) for descriptor, callback and failure-order rules.
+An indexed write that grows typed storage initializes skipped positions from their actual defaults before publishing the new tail. A new own data element defined without a value uses its type's default; explicit `undefined` is still a supplied value. Growing `unshift` and `splice` keep their new tail definitions private until the new extent is initialized, so inserting supplied functions does not require function defaults. Once insertion arguments have passed, existing-element writes and independent callback effects remain visible on a later failure. Capacity and reference invalidation change only when growth publishes. See [insertion initialization](array-insertion-initialization.md) for descriptor, callback and failure-order rules.
 
 A literal length that contradicts a fixed extent is an early type error, even in an unused function. A compatible count does not waive the [reference-liveness rules](references.md): resizing during a `ref` loop still fails, and removing a borrowed element still invalidates that borrow.
 
@@ -1005,7 +1020,7 @@ The capacity - the allocation backing the array, counted in elements - is contro
 
 The intrinsic `[].<T>.withCapacity(n)` accepts the index type and returns an empty growable `[].<T>`. Publish that static contract only when bounded origin and effect facts prove that the call selects the original method. The property remains replaceable: prior mutation, getters, argument effects, or a future call through an unknown origin can defeat the proof. Capacity is allocation state, never a fixed extent or permission to keep references live across relocation.
 
-A proved tuple mutation checks each actual destination slot, not the union of the tuple's element types. `reverse`, `copyWithin`, `fill` and `splice` must respect their index conversions, selected ranges, overlap order and permitted stored-value conversions. For `[uint8, string]`, moving the String to slot zero fails; filling only slot one with a String is valid. Empty ranges perform no writes. Unknown indices, effects, replacements and `any` remain dynamic, and an arbitrary sort callback proves no permutation. Store compatibility proves neither extent preservation nor reference liveness.
+A proved tuple mutation checks each actual destination slot. For `splice`, each inserted item takes the type of its position at the proposed final length. The union used to read a tuple cannot authorize a write. `reverse`, `copyWithin`, `fill` and `splice` must respect their index conversions, selected ranges, overlap order and permitted stored-value conversions. For `[uint8, string]`, moving the String to slot zero fails; filling only slot one with a String is valid. Empty ranges perform no writes. Unknown indices, effects, replacements and `any` remain dynamic, and an arbitrary sort callback proves no permutation. Store compatibility proves neither extent preservation nor reference liveness.
 
 ```js
 const out = [].<uint32>.withCapacity(1024); // length 0, capacity >= 1024
@@ -3071,6 +3086,8 @@ function f(...mixed: [].<Mixed>) {
 ```
 
 ### Rest Parameters
+
+For an owned `[].<T>`, signature help can show `...items: [].<T>` for `push`, `unshift` and the items after `splice`'s first two parameters. These intrinsics use the same item conversions as a declared parameter once their [destination types are established](array-numeric-arguments.md#when-are-insertion-arguments-checked). They need no observable rest binding. Show the individual position types for a known tuple insertion and flag a dependent ordered pattern as checked at the write. Keep the ordinary omission and coercion rules for indices and counts.
 
 An annotated rest denotes its collected array or tuple in a function type, interface call or method signature, and abstract method, just as in a concrete function. Aliases and unnamed parameters follow the same rule. A generic rest parameter needs an array-or-tuple bound; declaring a signature without an implementation does not exempt it. Reference-rest escape restrictions remain unchanged.
 

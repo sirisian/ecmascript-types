@@ -70,6 +70,12 @@ All guards are conjunctive. Their ordering must not silently become an ordering 
 
 For an owned Array acquired first as `[uint8...,string...]` and then as `[string...,uint8...]`, appending Number 1 converts it to uint8. Reversing the acquisitions chooses String. Both satisfy both guards. This is storage history, like retaining an earlier narrower backing, not unequal intersection types. Reacquiring an identical guard does not reorder it. Guards obtained by one successful compound admission keep that admission's selected traversal order; membership and Type Object equality remain independent of this operational ranking. General effectful intersection conversion remains open.
 
+## Insertion arguments
+
+For an owned homogeneous primitive backing, a guard is redundant for [choosing the item type](array-numeric-arguments.md#when-are-insertion-arguments-checked) under three conditions. All its runs admit zero elements, all use concrete scalar primitives, and one unbounded run has exactly the backing type, including the width of an integer. The primitives are `int` and `uint` of a fixed width, `float16`, `float32`, `float64`, `number`, `string`, `boolean`, `symbol`, `bigint`, `null` and `undefined`. This test excludes literals, nominal types and unions. Apply it to **every** acquired guard.
+
+The exact run can take all positions and every other run can be empty. A different primitive representation would fail the backing requirement. Thus on `[].<uint8>`, adding `[...[].<string>, ...[].<uint8>]` still allows all byte inputs to be checked before any movement. The guard remains in force at the store. On `[].<uint64 | string>` both representations can survive. Trying the union first can turn a string-first choice into an integer. Keep the entire list at the existing ordered store boundary in this case and whenever the test fails. A compiler's ability to prove more cases cannot change the failure order.
+
 ## References, intrinsic effects and transport
 
 A freshly acquired `[number...,string...]` position has invariant `number|string` storage. Its current Number or String does not justify a narrow reference parameter. An earlier `[number,number]` backing still permits a `ref number`. Proxy aliases of an already guarded owned Array use the owner's location type, allocation generation and removal identity. Replacement preserves identity; removal/recreation and growth relocation retain the existing TypeError liveness checks.

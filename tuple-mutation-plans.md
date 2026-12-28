@@ -4,7 +4,7 @@ The [tuple admission audit](tuple-callable-admission.md) requires ordinary mutat
 
 An intrinsic mutation needs a pure plan after its ordinary receiver, length and argument processing, before its element work. The plan describes the final length, source/destination index pairs and any positions that must share one type. It consults backing contracts, not current element values. It neither reads elements nor tries conversions, invokes callbacks, writes, deletes or changes reference identity. An impossible plan throws TypeError at that point. A statically proved impossible plan remains a type error under the existing intrinsic-origin and effect proofs.
 
-This does not make an admitted operation atomic. Getters, setters, species constructors and callbacks retain their ordinary effects after planning; subsequent conversions, writes, deletion and length changes retain their own checks. A later ordinary failure does not roll back earlier effects. A plan is not permission to use an invalid reference or overwrite backing established by an independent boundary.
+Immediately after a successful plan, [check independent items](array-numeric-arguments.md#when-are-insertion-arguments-checked) of `push`, `unshift` and `splice` at their destinations in the proposed final length. This separate step can run user code. A failed item prevents outer element work. Getters, setters and species constructors retain their effects, and subsequent writes, deletion and length changes retain their checks. A later ordinary failure does not roll back earlier effects. A plan is not permission to use an invalid reference or overwrite backing established by an independent boundary.
 
 ## Decision: compatibility of movement
 

@@ -31,7 +31,7 @@ const copy: any = id;
 a.put(copy);     // stores 9007199254740992
 ```
 
-Resolve the callable and receiver once. The selected original works under an alias, through a getter, across realms and through a receiver whose static type was erased. An optional call that short-circuits has no arguments to process. A getter that throws keeps its ordinary effect. If an argument replaces the method, the change applies to later lookups. The storage contract can still change. An array can acquire its first contract while evaluating a later argument or coercing an index. In that case, an earlier input to the same call still receives the context at its write.
+Resolve the callable and receiver once. The selected original works under an alias, through a getter, across realms and through a receiver whose static type was erased. An optional call that short-circuits has no arguments to process. A getter that throws keeps its ordinary effect. If an argument replaces the method, the change applies to later lookups. The storage contract can still change. An array can acquire its first contract while evaluating a later argument or coercing an index. In that case, an earlier input to the same call still receives the context when the method takes it.
 
 An explicit `number` or `any` binding for the **input** ends source propagation. Erasing just the **receiver** leaves its backing storage in place. An untyped replacement sees the ordinary argument. A declared parameter supplies its own context. Forwarding an already evaluated value through `call`, a bound function or a wrapper gives the recipient that value. An ordinary array-like with a borrowed method has no typed destination. See [numeric constants across modules](imported-numeric-constants.md) for the same distinction at a live import.
 
@@ -40,13 +40,13 @@ An explicit `number` or `any` binding for the **input** ends source propagation.
 | Intrinsic | Value arguments | Destination |
 | --- | --- | --- |
 | `push` | All items | Each successive index starting at the captured length |
-| `unshift` | All items | Positions starting at zero after the required moves |
+| `unshift` | All items | Positions starting at zero, before moving the old elements |
 | `splice` | Items after `start` and `deleteCount` | Positions starting at the normalized start |
 | `fill` | First argument | The common type of the selected nonempty range |
 
 Evaluate each argument in source order. Retain only the eligible numeric expression of the operand that actually produced the argument. A named constant contributes its closed initializer after the ordinary read succeeds. A conditional contributes its selected operand. Keep the source with that occurrence even if a later argument recursively evaluates the same site. Neither a property read nor an imported binding is read again.
 
-Use the original length, index conversion, extent checks, move order and store checks of the selected operation. At a reached write, apply the existing numeric rules to the closed digits and operators. A `number` destination still takes the ordinary Number. An integer destination can perform integer arithmetic. A numeric union uses the same ordering as an indexed assignment. A value such as `1e-900` that rounds to zero as a Number cannot silently pass a required integer conversion. An empty `fill` range has no run-time value conversion. Proven early errors are a separate judgment.
+Use the original length, index conversion, extent checks, move order and store checks of the selected operation. Apply the existing numeric rules to the closed digits and operators when the method takes the item. A `number` destination still takes the ordinary Number. An integer destination can perform integer arithmetic. A numeric union uses the same ordering as an indexed assignment. A value such as `1e-900` that rounds to zero as a Number cannot silently pass a required integer conversion. An empty `fill` range has no run-time value conversion. Proven early errors are a separate judgment.
 
 ```js
 const id = 9007199254740993;
@@ -56,9 +56,49 @@ String(pair[0]); // "9007199254740992"
 String(pair[1]); // "9007199254740993"
 ```
 
-Ordered scalar rests can give the same index several possible owners. Preserve complete membership first. When conversion is needed, try the acquired contracts and candidate runs in their existing order. Only the supplied item receives the source, at the type of that candidate. For `[...[].<string>, ...[].<uint64>]` the string run can take the string form of the ordinary Number. Treating that index as a numeric union would give the integer run priority. Reacquiring a contract must leave the original order intact.
+## When are insertion arguments checked?
 
-A failed conversion follows the operation's existing failure and publication rules. Earlier visible writes remain visible. A move does not reuse the source of an insertion. A read-only window, a stale reference, growth invalidation and a frozen array retain their respective checks. Numeric information conveys no permission to retain a reference or write through it.
+For the original `push`, `unshift` and `splice`, the items of an owned typed Array behave like parameters once their destinations are known. A direct call can have a proved early error. For a dynamic call the sequence is observable.
+
+1. Finish ordinary argument evaluation, including all spread iteration. A later iterator throw wins over an earlier bad yield. Preserve the values, numeric sources and construction choices of the actual occurrences.
+2. Capture length and process the method's index and count arguments. Keep `splice(i)` distinct from `splice(i, undefined)`. Check the safe length and the [pure movement and extent plan](tuple-mutation-plans.md). An impossible move or resize fails before any item conversion.
+3. Use the actual backing now. For a homogeneous array use its element type. For a positional tuple use each destination's type at the proposed final length. Check the items in argument order as at parameters of those types, stopping at the first failure. No items means no conversion. Apply the ordered exception below to the **entire** list.
+4. After each successful conversion check the published length, element contract, tuple shape, fixed extent and active guards against those at the end of planning. A change throws `TypeError` before the next item. An abrupt completion from the conversion wins. Reacquiring the same contract or changing capacity alone leaves the plan intact. The captured length still determines the geometry even if index coercion changed the published length.
+5. Only now may the method allocate a removed segment, read or move elements, write, delete or change capacity. Use each prepared value once at its destination. Preserve the [ordinary store checks](typed-store-observations.md), [private insertion tail](array-insertion-initialization.md) and [removal checks](typed-storage-deletion.md). Later failures can leave completed writes visible.
+
+```js
+const xs: [].<uint8> = [1, 2, 3];
+xs.shrinkToFit();
+let ref last = xs[2];
+const input: any = [4, "bad"];
+try { xs.splice(1, 1, ...input); } catch (e) { /* TypeError */ }
+String(last); // "3". No shift, growth or removal by splice.
+
+Object.defineProperty(xs, "2", { writable: false });
+try { xs.splice(1, 2, 4, 5); } catch (e) { /* TypeError */ }
+xs.join(","); // "1,4,3". Only the second write failed.
+```
+
+A conversion can run a constructor. Both constructors below see the old first item. A constructor that writes through an alias leaves that effect visible to the next constructor, even on failure.
+
+```js
+class Item {
+  v;
+  constructor(v: any) { this.v = v === 4 ? v + rows[0].v : v; }
+}
+const rows: [].<Item> = [new Item(1), new Item(2)];
+const replacements: any = [3, 4];
+rows.splice(0, 2, ...replacements);
+rows.map(x => x.v); // [3, 5]
+```
+
+Ordinary arrays without backing, array-likes, windows and Proxies keep their own protocols. Do not unwrap a Proxy to get an earlier check. A contract first acquired in species code still applies at the store. A window or a reference can become stale even if the argument checks passed. A copy or move never inherits an argument's numeric source.
+
+[Ordered scalar rests](scalar-rest-storage.md) can give the same index several possible owners. Preserve complete membership first. When conversion is needed, try the acquired contracts and candidate runs in their existing order. Only the supplied item receives the source, at the type of that candidate. For `[...[].<string>, ...[].<uint64>]` the string run can take the string form of the ordinary Number. Treating that index as a numeric union would give the integer run priority. Reacquiring a contract must leave the original order intact.
+
+Use the early item check with ordered guards only for a homogeneous primitive backing when every guard has only concrete primitive runs, each run allows zero, and each guard has an unbounded run of exactly the backing type. That run alone can accept the entire backing. All other patterns keep the original item occurrences and candidate search at each reached write. Every active guard still applies at publication.
+
+For `k` independent items on a homogeneous backing, preparation needs O(`k`) item checks and no scan of the previous contents. The engine can reuse evaluated argument slots or a temporary buffer and specialize on the intrinsic, backing type and shape. There is no observable rest array. A fast path must still respect a changed iterator, overlap, range failures, intervening effects and liveness. Moving a suffix and validating a dependent guard have their own costs. `fill` checks each reached store and `set(source, offset)` retains interleaved source reads and writes. Neither receives an eager list of items.
 
 ## Spread follows actual iteration
 
@@ -79,14 +119,16 @@ A direct element of a fresh literal in `a.push(...[id])` can supply its digits. 
 | Follow arbitrary forwarding | A completion would have to predict a wrapper's eventual callee. | Rust can type a wrapper's own parameters. JS can run arbitrary code. | Requires provenance across calls, proxies and escapes. | Reintroduces discarded digits and risks extending reference lifetimes. | Reject. Respect the forwarding boundary. |
 | **Use the selected original and actual storage** | Indexing and insertion agree. Known replacements show their own parameters. | Rust supplies the expectation, JS the lookup order. | Check callee identity and backing at the call site's inline cache. No second lookup or new object shape. | Keeps early errors bounded, preserves reads and reference checks. | **Adopt.** Works for aliases and computed calls. |
 
-### When is the target known?
+### When should a mutator take its items?
 
-| Direction | Completion and a wrong guess | Prior art and limits | Production cost | Types and references | Decision and other consequences |
+| Direction | Completion and a wrong guess | Prior art and limits | Production cost | Types and references | Other and decision |
 | --- | --- | --- | --- | --- | --- |
-| Convert at argument evaluation | Later arguments can change the target or fail to run. | A Rust vector has a stable element type. JS coercion can reenter. | Cheap if monomorphic. | Can precede a bounds or liveness error. | Reject. The destination can still change. |
-| Preconvert the whole planned range | Looks atomic even for a method with visible earlier writes. | Rust's homogeneous arguments do not model JS's interleaved writes. | Temporary list and a separate pass. | Changes failure order and bypasses per-write checks. | Reject. Preserves too few observable effects. |
-| Use the union of possible positions | Suggests values the selected slot may refuse. | Rust tuple positions are distinct. An enum is a different contract. | A cached union is cheap to access but needs dispatch. | Loses ordered rest priority and actual tuple ownership. | Reject. A possible read type cannot choose the write. |
-| **Convert at each reached destination** | One relevant slot explains both the suggestion and failure. | Rust supplies the target analogy. JS supplies write order. | Cache a pure specialization per source and type. Guard each store as usual. | Preserves candidate order, move checks and liveness. | **Adopt.** Works with partial progress and private insertion. |
+| Convert during argument evaluation or immediately at entry | Looks like a fixed rest signature. A bad guess can suppress an iterator or index effect. | Rust `Vec::push` knows `T` statically. JS coercion can change the backing. | Simple for a stable type, speculative otherwise. | May use a stale destination or the wrong tuple index. | Reject. Geometry and effects have priority. |
+| Always convert at each write | A bad last argument can move the suffix or append a prefix. | JS setters interleave. Rust has no dynamic conversion at such a write. | Fuses checks and stores but can do expensive moves before failure. | Keeps dependent order but can invalidate a live reference for a bad item. | Reject as the general rule. Retain for dependent stores. |
+| Use a union or always prefer the homogeneous backing | Suggests every readable type works at every position. | Rust tuple positions have distinct types. | Cheap cached projection, extra union dispatch. | Can change the winning scalar run or lose exact digits. | Reject. Neither projection decides ordered membership. |
+| Precheck only cheap primitives | The same signature would have two failure orders. | Rust's parameter meaning is independent of inlining. | Good fast path, poor semantic boundary. | Changes observable behavior with specialization. | Reject. Optimize only under the same rules. |
+| Stage or roll back the entire mutation | Promises that a later descriptor failure undoes a good write. | Rust's exclusive borrow has no analogue for arbitrary JS aliases and setters. | Potentially copies the suffix or logs every store. | Cannot undo a callback or revive escaped references. | Reject. Preserve the ordinary publication rules. |
+| **Check independent items together after planning** | Show the actual item types. A wrong item fails before movement. | Rust supplies the typed item analogy. [`Vec::splice`](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.splice) accepts an iterator, unlike JS spread collected at the call. | Linear in supplied items for ordinary homogeneous storage. Stable shapes can reuse argument slots. | Preserves ordered selection, store checks and liveness. | **Adopt.** The argument check and the write can fail independently. |
 
 ### Which spread contributions qualify?
 
