@@ -53,7 +53,7 @@ const transform: Transform = { [read](v: T): T { return v; } };
 transform[read].<string>("ok");  // "ok"
 ```
 
-Use a unique contextual signature for omitted declarations. Carry its binders, constraints, defaults and captures through checking, creation and first specialization. A possible later replacement still leaves a callable to create in that scope. A definite replacement leaves it only its own declarations. The actual property key obtained during evaluation suffices to select the context. Looking up the property again could invoke a getter.
+Use a unique contextual signature for omitted declarations. Carry its binders, constraints, defaults and captures through checking, creation and first specialization. A possible later replacement still leaves a callable to create in that scope. A definite replacement removes that source of scope, even across intervening unknown keys. Its own and enclosing declarations remain available. See [nested examples and alternatives](contextual-union-selection.md#which-initializer-gets-the-binder). The actual property key obtained during evaluation suffices to select the context. Looking up the property again could invoke a getter.
 
 An [imported key](symbol-binding-identity.md) can become available after a dependency runs. Complete the key in the producer's lexical environment before checking closed uses of a contextual binder. Keep the producer's checked generic bounds. Replacing the entire declaration with its evaluated record can break a recursive bound. An initialized immutable export of `Symbol.for("read")` supplies the actual registry identity. A same-source call to `Symbol.for` has no fresh-Symbol proof. Checking must never execute this lookup to discover an identity.
 

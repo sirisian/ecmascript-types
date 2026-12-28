@@ -22,6 +22,12 @@ Data properties carry their initializer's declaration provenance, subject to the
 
 Apply ordinary descriptor order before deciding whether an anchor survives. For example, the final value in `{ x: typedValue, x: "s" }` has no provenance from `typedValue`. Another surviving typed property can still anchor the aggregate. Replacing a getter retains an applicable setter contract, while a data definition replaces the accessor descriptor. Known primitive spreads replace the copied keys in their ordinary order. A nested object can carry its surviving provenance outward. This does not infer a storage type for an ordinary unannotated `let`.
 
+## Copying a fresh literal
+
+Spreading a fresh object copies the read contribution for each key that it supplies. In `{ ...{ x, y: "s" } }` with `const x: string = "s"`, only `x` carries the declared `string` contract. A getter supplies its result when copied. A setter's parameter supplies no evidence about that read. A later data property replaces the copied contribution as usual. A primitive spread contributes no declaration just because its keys are known.
+
+For the [local class example](aggregate-component-dependencies.md), `const { result } = { ...{ result: choose(flag) } }` must check `result` against the class from the selected call. The checker retains the declaration for the copied key. The ordinary spread read supplies the corresponding activation at runtime. Neither step inspects the value to choose a class, repeats a getter, or extends a reference lifetime.
+
 ## Requirements and decision
 
 A solution must preserve contribution-local provenance, descriptor order, lexical and activation identity, explicit erasure, checking phases and receiving boundaries. It must leave literal-only results private and preserve independent reference permissions and liveness. No body, getter, default or initializer may execute to discover a type. Useful autocomplete must survive wrapping a typed result in an object, and an incompatible replacement must fail at the established boundary.

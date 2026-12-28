@@ -18,6 +18,19 @@ Preserve both the source-position description and the identity of an aggregate r
 
 Unknown calls, getters, stores and other effects retain the existing invalidation rules. Only evaluated alternatives transfer effects; required checking of a skipped operand does not execute or transfer its effects onto the skipped path. Queries retain their original declaration, generic, receiver and contextual environments and dependencies. An unfinished input is not a completed unknown answer.
 
+## Nested logical results
+
+Consider replacements for the return expression in `make` above. The inner assignment returns the value it stored. Decide whether to evaluate the fallback with that value. Then store the selected result and decide the outer continuation with the result of the **outer** assignment.
+
+| Expression | What happens |
+| --- | --- |
+| `(box.x = (box.x = 0) \|\| 1) && box.x` | `0` selects `1`. The outer store writes `1`, so the read runs and returns `1`. |
+| `(box.x = (box.x = 1) && 0) \|\| box.x` | `1` selects `0`. The outer store writes `0`, so the read runs and returns `0`. |
+| `(box.x = (box.x = 1) \|\| 1) && box.x` | The inner fallback is unreachable. |
+| `(box.x = (box.x = 0) \|\| 0) && box.x` | The final read is unreachable. |
+
+Only the last two examples have an unreachable operand. Receiving the first result as `string` instead fails the return contract. The initial `"s"` does not survive either store.
+
 ## Decision
 
 A valid direction must preserve order, skipped effects, earlier values, aggregate aliases, declaration evidence, admitted contracts, contextual typing, dependency completion and independent reference liveness.

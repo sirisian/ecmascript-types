@@ -21,6 +21,36 @@ A selected alternative must reach evaluation as well as checking. Anonymous prop
 
 The union-wide freshness rule remains separate: choosing an alternative does not make a key declared by another union arm an excess key. Nested literals retain their own freshness checks.
 
+## Which initializer gets the binder?
+
+`U` belongs to one signature. In this example the first `child` may reach the destination. Its method needs that signature's `U` when the method is created, before the spread is evaluated.
+
+```js
+const later: any = {};
+const box: {
+  child: { fn: (value: string) => string } | { fn: <U: type>(value: U) => U }
+} = {
+  child: { fn(value: U): U { return value; } },
+  ...later
+};
+const f: any = box.child.fn;
+f.<number>(7);     // 7
+f.<string>("ok");  // "ok"
+```
+
+An editor can offer `U` inside the method in either union order. Carry this scope through expressions that produce the member, including nested literals and established array or tuple positions. Check the actual surviving value at the ordinary boundary. For instance, `{ child: { x: "s" }, ...later }` can satisfy `{ child: { x: number } }` if `later` supplies an enumerable `child` with a numeric `x`. An empty spread leaves the incompatible child in place.
+
+Now append `child: { fn: function<V: type>(value: V): V { return value; } }` after `...later`. That definition certainly replaces the first `child`, even when the spread keys are unknown. The first method loses the destination's `U`. An unbound `U` is an error before execution. Write `fn<U: type>(value: U): U { return value; }` there or use an enclosing type. The first initializer still runs in a valid program, and its own body must check. The last function undergoes ordinary admission, including any specialization, without inheriting the first method's selection.
+
+Use the [literal descriptor rules](literal-member-contracts.md) to decide displacement. A later method may join an overload group and an accessor can keep its opposite half. A [named call or construction spread](named-spread-construction.md) can independently supply parameter context.
+
+| Direction | Editing and error cost | Prior art | Engine cost | Correctness and liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Give every initializer the final context | Completion offers a binder even in dead definitions. Moving one out can break its annotations. | Rust uses explicit generic declarations. Its struct literals have no duplicate-field selection. | Creates unused specializations. | A later slot could capture an earlier annotation. No lifetime benefit. | Reject because displacement must end that source of context. |
+| Require proof of survival for any context | Adding an opaque spread breaks a working generic method. | Explicit binders work as in Rust, at the cost of repeating the signature. | Simple checking, no change to shapes. | A possible survivor can lose its creation scope. Liveness stays independent. | Reject because valid creation depends on knowing future keys. |
+| Check each possible writer against the full destination | Completion works but a valid replacement still gets a diagnostic. | Rust checks a field against its declared type, without this sequence of overriding writes. | Repeats structural checks and can require extra runtime reads. | Checks a value the destination may never receive. Extra reads can invalidate references. | Reject because it changes admission and observable effects. |
+| Keep creation scope until displacement is certain | Completion offers only available binders. A displaced method can declare its own. | Combines contextual typing with Rust's separation of generic scope and lifetime. | Track uncertain keys during checking. No extra property reads, shape transitions or inline cache keys. | Independent bodies still check. Only the survivor reaches the boundary. Existing liveness checks apply. | Choose this rule for both union orders. |
+
 ## Directions considered
 
 The earlier [complete-context decision](adopted-generic-annotations.md#complete-union-contexts) remains applicable. This refinement makes the scope and remaining ambiguity explicit.

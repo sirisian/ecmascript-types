@@ -4,6 +4,25 @@ A fresh Symbol's checking identity describes its source declaration; it is not t
 
 This extends [named-object result dependencies](composite-result-dependencies.md). The key and its member's value type are separate dependencies. Selecting the correct key does not select a nominal constructor from the stored value, waive member admission, or make an ordinary object invariant typed storage.
 
+## Inferring an interface from a property
+
+```js
+function make(s: string) {
+  const k = Symbol("read");
+  interface Entry { [k]: string; next?: Entry; }
+  const box: { child: Entry } = { child: { [k]: s } };
+  return () => {
+    const entry = box.child;
+    return entry[k];
+  };
+}
+const a = make("a");
+const b = make("b");
+a() + b() + a();  // "aba"
+```
+
+Inferring `entry` must preserve the same computed key as writing `const entry: Entry = box.child`. Each call of `make` owns a separate `k`. When completing an inferred interface, resolve pending member keys in the interface's captured environment, including keys inside nested member contracts. Preserve the use site's type arguments and the checked recursive structure. Completion adds no read of `entry` or its properties. The ordinary membership check still applies.
+
 ## Requirements and decision
 
 A valid solution must preserve source declaration identity, distinct activations and property paths, completed keys and written contracts, ordinary evaluation order and failed state. It must not replay Symbol creation or key conversion, enumerate a candidate object to choose its target, or read a reference to discover an identity. Autocomplete can describe the member under the stable key binding; equal descriptions never create interchangeable members.
