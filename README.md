@@ -5697,6 +5697,10 @@ The following global objects could be used as types:
 
 ## Extensions
 
+### Reactivity
+
+[Reactivity](reactivity.md) describes demand-driven formulas, scoped effects, sequence views and authorized change history over ordinary storage.
+
 ### Standard Library
 
 This extension collects the typed signatures of the standard library's generic methods: the iterator helpers, grouping, the Set operations, the Promise statics, and ```Array.fromAsync```.
