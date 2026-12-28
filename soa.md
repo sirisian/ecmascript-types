@@ -125,7 +125,7 @@ for (const ref p of particles) { // Reference iteration, as on any typed array
 
 Because a reference names storage rather than an object, ```SoA``` and ```[].<T>``` present the same interface to every function that takes a ```ref Particle```. A system written against one storage works against the other, including one written against the reference callback parameters in the main proposal, where the container supplies the references and never says which layout produced them.
 
-A reference into an ```SoA``` pins the container as well as the element: a ```push``` that reallocates moves every column, so growing an ```SoA``` while a reference into it is live is a TypeError, exactly as changing an array's length during ```ref``` iteration is.
+During [reference iteration](reference-loop-liveness.md), a `push` or nonempty `pop` on the same SoA throws `TypeError` at the operation, even with spare capacity. A standalone borrow allows growth. Moving the columns invalidates old references, including the current iteration's reference if `reserve` moves them. Removing a row permanently invalidates its identity. See [SoA reference use and value copying](soa-reference-liveness.md).
 
 ## Fields
 

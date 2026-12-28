@@ -1276,7 +1276,7 @@ One gap is open and worth stating rather than discovering. ```Uint8ClampedArray`
 
 Indexed access into a typed array is bounds-checked, as it is today. The type system elides the check wherever it can prove the index is in range, so the patterns a hot loop is written in pay nothing:
 
-- ```for (const ref p of a)``` performs no per-element check. The length is pinned for the loop's duration - changing it is a TypeError, per the [references and borrowing](references.md) extension - and the induction variable is the engine's own, in range by construction.
+- In `for (const ref p of a)` over owned typed storage, the engine knows its induction variable stays in bounds. A [reference loop](reference-loop-liveness.md) pins the length and a resize throws `TypeError` at that operation. A capacity change can still invalidate the current borrow, so a proof of bounds alone cannot eliminate the relocation check.
 - Indexing a fixed-length ```[N].<T>``` with an index the compiler knows is below ```N``` - a value generic that a ```where``` clause constrains below ```N```, or the counter of a ```for``` over a range from the [ranges](ranges.md) extension whose members all fall below ```N``` - needs no runtime check, because ```N``` is a compile-time constant and the bound is proven statically.
 - ```window.<N>(start)``` checks once that ```start + N``` fits and returns a ```Span.<T>``` of N whose own accesses are then the case above, so a fixed-size window hoists a single check to cover ```N``` of them.
 
