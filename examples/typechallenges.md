@@ -3767,8 +3767,11 @@ simpleVue({
 
 ```js
 // With std:types
+// Method signatures contribute readonly properties. Mapping changes only their types.
 std.mapPropertyTypes(type { fullname(): string, amount(): uint32 }, std.returnType)
-  === type { fullname: string, amount: uint32 };   // computedResults is this call
+  === type { readonly fullname: string, readonly amount: uint32 };
+std.mapPropertyTypes(type { fullname: () => string, amount: () => uint32 }, std.returnType)
+  === type { fullname: string, amount: uint32 };
 ```
 
 A near-draw, and the closest thing to a real API in the document. Both sides need the same three facts and state them in the same order. `ThisType<T>` is a marker interface the checker recognizes by name and erases; `withThisType` writes the `thisType` field the signature already has. The intersection is an intersection in both.

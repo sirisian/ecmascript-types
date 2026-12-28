@@ -285,7 +285,7 @@ This is the **value replacement** table. A *replacement decorator* returns SYNTA
 | `Reflect.DoBlock.<T>` | The [`do` expression's](doexpressions.md) value | `T` |
 | `Reflect.DoGeneratorBlock.<Y, R, N>` | The `do *` expression's generator | `Generator.<Y, R, N>` |
 
-Decorators that describe sub-targets (parameters, returns) or the remaining structural positions (blocks other than a `do`'s, enums, tuples, records, let, const) do not support return replacement. For a block that was never about its being structural: a block produces nothing, so there was nothing to replace. A `do` block produces a value and a `do *` block produces a generator, which is why those two rows exist and the others do not.
+Decorators that describe sub-targets (parameters, returns) or the remaining structural positions (blocks other than a `do`'s, enums, tuples, records, let, const) do not support return replacement. In any context outside the table, returning a value other than `undefined` throws a `TypeError` before the next decorator runs. For a block that was never about its being structural: a block produces nothing, so there was nothing to replace. A `do` block produces a value and a `do *` block produces a generator, which is why those two rows exist and the others do not.
 
 ### Syntax replacement
 
