@@ -2,7 +2,7 @@
 
 ## First milestone
 
-The first working example will switch a formula between two ordinary bindings of equal value. Read the formula immediately, then let the host drain after each action. The fixture's local module stands for the proposed standard exports. The host supplies a bound, one-argument `record` sink. These are future semantics. The baseline tests exercise existing language behavior with the consumers absent.
+The opening example switches a formula between two ordinary bindings of equal value. The host supplies a bound, one-argument `record` sink. Pull immediately, then drain after each action.
 
 ```js
 import { memo, effect } from "./reactivity.js";
@@ -29,6 +29,92 @@ export function closeAndEdit() { stop(); stop(); right = 10; }
 | `closeAndEdit()` | 10 | 7, 9 |
 
 The equal switch still replaces the dependency. The retired write must leave the formula clean. Closing before the first pull or drain suppresses initial delivery. Test both scenarios with a fresh module.
+
+## Lazy declarations
+
+Use `import { memo, effect, Changes, isCycle } from "std:reactivity"`. The fixture [bridge](examples/reactivity/reactivity.js) is a plain re-export. The standard module is available with runtime types, once per realm. Requesting it with the extension disabled follows the ordinary host loader. The separate `std:types` kit is unchanged.
+
+```js
+import { memo as derive } from "std:reactivity";
+
+function counter(start: number) {
+    let count: number = start;
+    @derive const doubled: number = count * 2;
+    return { read: () => doubled, increment: () => count++ };
+}
+const a = counter(2), b = counter(10);
+a.increment();
+// a.read() is 6. b.read() is 20. The two declarations have different cells.
+```
+
+Offer `@memo const` on a single simple lexical identifier with an initializer. Complete the name as its ordinary result type. The annotation, inferred initializer and contextual conversion rules are the same as for an ordinary `const`. There is no mutable handle, special read syntax or writable reference to the memo. Access before declaration still fails in the temporal dead zone.
+
+A renamed import, namespace reference, re-export or initialized lexical alias of the actual identity works. A same-named local function remains an ordinary decorator. Resolve these references without calling getters or running arbitrary code. A factory call, extra decorator, `let`, `ref`, pattern or second binding is invalid with the standard identity. Ordinary decorator expressions retain their order and evaluation count.
+
+| When | What happens |
+| --- | --- |
+| Parse | Existing syntax errors still apply, including a missing required initializer. |
+| Check | Check the containing unit and provable assignment and annotation errors normally. A current mutable value cannot prove a delayed branch dead. |
+| Execute the declaration | Check the actual decorator identity and shape. Capture the lexical activation, receiver and type parameters. Leave the initializer dormant. No reflection or constant publication forces it. |
+| Demand | Evaluate the initializer, check the result and cache the exact value or error until invalidation. A changing input can repair a failed check. |
+
+Each read follows the innermost synchronous evaluation, including helpers, callbacks and a local generator step. A parent subscribes to a child outcome even if it catches an error. Each evaluation replaces its old inputs. Closing over a parameter or loop variable observes that activation. A live import follows its exporter, including a reference target change. A value exported by expression records one read. Missing names and uninitialized slots can become available later.
+
+An attempted recursive read participates in the cycle even if a member catches it. Every normal return from a cyclic member becomes a cycle failure. A different thrown exception survives. Use `isCycle(error)` to recognize the failure in a reader outside the cycle. The exception name alone is insufficient. The [formula sheet](examples/reactivity/src/cycle.rt.js) uses the host's alias of that predicate. It recovers when the link is removed.
+
+Selectors and memo initializers can allocate private objects, arrays, sets and maps and mutate their own scratch. Another evaluation cannot write that scratch. Returning a value ends its construction privilege. External writes through old aliases, setters and eval, opaque native calls, resource registration and suspension fail before effects. A memo or selector returning a promise fails with `TypeError`. Read sampled host state through ordinary bindings. An independently mutable collection needs an adapter. This initial domain covers a single agent with controlled writers. Observation of shared storage, proxies and uncovered backing stores must be declined.
+
+## Delivery and ownership
+
+These are the call shapes for completion and documentation. Infer `T` from the selector, offer it to the first sink parameter, and offer the run only on `scoped`. Complete a stop handle as a zero-argument function.
+
+| Call | Arguments and result |
+| --- | --- |
+| `effect(select, sink)` | `select: () => T`, `sink: (value: T) => void`, returns `() => void` |
+| `effect.scoped(select, setup)` | `setup: (value: T, run: Run) => void`, returns `() => void` |
+| `run.closed` | Read-only `boolean` |
+| `run.defer(release)` | `release: () => void`, returns `void` |
+| `Changes.group(body)` | `body: () => T`, returns `T`, including a returned promise |
+| `isCycle(error)` | Accepts any value, returns `boolean` |
+
+Both registrations return before selection. Stop cancels initial or pending work and is safe to repeat. The host stages selections after the command and outer group finish. A write invalidates synchronously. Recheck each candidate before delivery and again after cleanup. Skip obsolete values and schedule a fresh pass. Compare with the last successful delivery using SameValue, including the signed-zero and NaN rules. Only selection collects. Calls to sinks, setup and releases are ordinary typed calls with exactly the arguments shown.
+
+```js
+let price: number = 10;
+let quantity: number = 2;
+@memo const due = quantity * price;
+const stop = effect(() => due, host.showTotal);
+
+const preview = Changes.group(() => {
+    quantity = 3;
+    const proposal = due;
+    Changes.group(() => { quantity = 2; });
+    return proposal;
+});
+// preview is 30. A mounted sink whose last receipt was 20 sees no duplicate.
+try {
+    Changes.group(() => { price = 12; throw "cancelled"; });
+} catch (error) {
+    host.preview(due); // 24, the store committed.
+}
+```
+
+A group returns or throws exactly as its body does. It ends synchronously even when the result is a promise. A later continuation runs separately. For a bulk command capture the decision once, for example `const next = !allSelected` before the first write. If membership can change, capture authorized stable IDs and resolve and check each again before writing, or abort on a structural revision change.
+
+```js
+let channel: string = "news";
+let headline: string = "";
+const close = effect.scoped(() => channel, (target, run) => {
+    const release = host.listen(target, text => {
+        if (!run.closed && target === channel) headline = text;
+    });
+    run.defer(release);
+});
+```
+
+Install the new run before setup. Closing marks it closed, detaches its releases and invokes them in reverse registration order. A late `defer` releases immediately, including when `listen` stopped the owner synchronously. A host that throws before returning a handle must unwind its own acquisition. For a request that can be superseded within the same run, also check the current request token after reentry and retire the token before publishing. A channel name alone cannot distinguish two requests for the same channel.
+
+A failed selection keeps recovery inputs and closes its old run. Failed setup releases partial resources. Neither keeps a scoped baseline. Retry on a later invalidation, even if the selected value equals the retired one. Report each error through the host after unrelated work drains. If closing A turns a proposed B back into A, acquire A again once. If A stays valid through an equal selection, keep its existing run.
 
 ## Ordinary storage
 
@@ -57,9 +143,9 @@ A scalar subscription needs only the facts read. A four-row page over known dens
 
 ## Fixtures
 
-[Case manifest](examples/reactivity/cases.json) · [JSX macro](examples/jsx.md#the-macro) · [Runnable demo](examples/jsx.md#the-demo)
+[Case manifest](examples/reactivity/cases.json) Â· [JSX macro](examples/jsx.md#the-macro) Â· [Runnable demo](examples/jsx.md#the-demo)
 
-The sources are typed modules. The `typed+jsx` mode additionally requires the captured JSX preprocessor. Commands, host callbacks, clock ticks and frame controls in the manifest describe host scenarios. They are data, never dynamically evaluated. A command string is one event, with a drain at its end. For an empty command list, sample the named fields and drain once. For a variant, replay the indicated number of completed steps in a fresh instance before taking the alternate action. Zero means immediately after registration, before the first pull or drain. Two strings in one row include a drain between them. Mount precedes the first drain. Read expected fields in declaration order. A history target names the root eligible for an independent authorized recorder in that scenario. `none` requests no recording. Phase 0 checks source integrity and runs the unchanged JSX demo and the separate language controls. Every future application is marked `deferred` until its own engine assertions land.
+The sources are typed modules. The `typed+jsx` mode additionally requires the captured JSX preprocessor. Commands, host callbacks, clock ticks and frame controls in the manifest describe host scenarios. They are data, never dynamically evaluated. A command string is one event, with a drain at its end. For an empty command list, sample the named fields and drain once. For a variant, replay the indicated number of completed steps in a fresh instance before taking the alternate action. Zero means immediately after registration, before the first pull or drain. Two strings in one row include a drain between them. Mount precedes the first drain. Read expected fields in declaration order. A history target names the root eligible for an independent authorized recorder in that scenario. `none` requests no recording. The binding, cart, clock and cycle traces are executable with the standard bridge. The channel-binding feed test exercises scoped registration independently. Its full record-based fixture and the other applications stay `deferred` until the required storage and host support lands.
 
 | Module | Checkpoints | Owner and purpose |
 | --- | ---: | --- |
@@ -84,9 +170,23 @@ The sources are typed modules. The `typed+jsx` mode additionally requires the ca
 
 In the picker, O, R, E, W, A, Au and M denote Opener, Reviewer, Editor, Owner, Author, Auditor and Manager by stable ID. Each section lists stable IDs in display order. W retains its ID when renamed Admin. Run each section policy in its own instance. In the ledger, start with ten million entries, amounts `10 + (i % 70)` and exact unsigned 64-bit base plus offset IDs. Stage and accept frames separately. For the playlist, run the exchange on two independent replicas. Also refuse the second write of undo on a fresh run. The removal survives, the command stays incomplete and further undo waits for resynchronization.
 
+## Implementation choices for the first two phases
+
+The first prototype has no cross-agent publication protocol. A thread can retain a writer after its creator returns. The question is what should happen if an application starts sharing its heap while it has reactive readers. The requirements are a predictable failure, no unreported stale hits, no transfer of authority and no overhead proportional to the storage graph for an unobserved write.
+
+| Direction and decision | Ergonomics | Prior art | Optimized engine cost | Correctness | Host and lifetime |
+| --- | --- | --- | --- | --- | --- |
+| Keep agent-local subscriptions across sharing. Reject because writes can be missed. | Silent stale results are hard to diagnose. | A Rust thread-local cell is useful only while its writers remain local. | Cheap local invalidation. | Another agent can bypass every edge. | A delayed sink may publish a revoked value. |
+| Refuse to create the worker. Reject because a reader would change existing application commands. | An unrelated display could break a valid worker launch. | Rust rejects some transfers statically via `Send` and `Sync`. Ordinary JS closures lack that proof. | One check per launch, plus tracking which readers survive. | Protects caches by blocking otherwise legal work. | Ownership leaks into host scheduling. |
+| Prove isolation per source or synchronize all writers. Reserve until the proof and publication protocol exist. | Most precise for independent widgets. | Rust separates shared synchronized data from local data. A shared reference alone supplies no change notification. | Needs alias and escape analysis or coordinated write barriers, ordering and wakeups. | A precise implementation could satisfy all requirements. A single missed writer breaks recovery. | Needs explicit cross-agent revocation and teardown. |
+| End observation at heap sharing. Adopt for the controlled profile. | A worker can start normally. Reactive reads then throw `TypeError` even for unrelated local data. | Closest to a Rust local executor with an explicit confinement boundary. This is a runtime restriction. | One domain check per demand and one walk over active subscriptions at the transition. No graph scan per store. | Deny cached pulls immediately. Invalidate staged work, retire runs at the next job and decline new registration. | The restriction lasts for the agent lifetime. Terminating the worker cannot prove its aliases disappeared. |
+
+The first prototype attaches facts lazily and keeps reverse reader links weak. A production engine can guard unobserved stores in inline caches, install watchpoints on first use and deoptimize when coverage changes. Collect a location and its validity separately. Do not change the user-visible object shape or allocate one observer per array element. These are implementation strategies and cost expectations. The interpreter tests establish ordering, liveness and worklist behavior. They do not measure optimized engine throughput.
+
+
 ## Current checking boundary
 
-The consumer-free binding control performs the switch through `switchToRight()`, as in the first example. On the baseline interpreter, a direct assignment after a closure declaration can produce `RT_CONSTANT_CONDITION` at the captured Boolean test before the script body runs. The engine driver keeps that spelling as a separate characterization. Check both spellings when specifying delayed initializers. A mutable input can change between demands.
+The consumer-free binding control performs the switch through `switchToRight()`, as in the first example. On the baseline interpreter, a direct assignment after a closure declaration can produce `RT_CONSTANT_CONDITION` at the captured Boolean test before the script body runs. The engine driver keeps that spelling as a separate characterization. A delayed initializer is checked independently of this declaration-time narrowing. Both direct changes and changes through a helper are tested. A mutable input can change between demands.
 
 ## Checking fixtures
 

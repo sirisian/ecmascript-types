@@ -32,4 +32,4 @@ function display(read: () => number): string {
 }
 @memo const left = display(() => first);
 @memo const right = display(() => second);
-@memo const extra = expanded ? display(() => third) : "—";
+@memo const extra = expanded ? display(() => third) : "â€”";

@@ -9,7 +9,7 @@
       "input": "src/bindings.rt.js",
       "sha256": "390fc0fa841569aa77ad71dcf616603b114037f440286ff64c6407738f01bfd4",
       "mode": "typed",
-      "status": "deferred",
+      "status": "executable",
       "clause": "sec-typed-bindings",
       "owner": "module",
       "reads": "useLeft and the selected byte",
@@ -64,7 +64,7 @@
       "input": "src/cart.rt.js",
       "sha256": "1dd4f52cffef9157840e3ecdb35c2a0a8667b5628c4a460b6a08b01680f7c373",
       "mode": "typed",
-      "status": "deferred",
+      "status": "executable",
       "clause": "sec-reactivity",
       "owner": "cart",
       "reads": "quantity, unit price and discount",
@@ -75,12 +75,12 @@
       "fields": ["Preview", "Receipt history"],
       "drain": "after each command and on mount",
       "steps": [
-        {"action": "Open cart", "commands": [], "expected": ["—", "1000"]},
-        {"action": "Preview three, price at 400", "commands": ["bundle(3, 400)"], "expected": [1200, "1000 ? 1200"]},
-        {"action": "Preview four, price at 300", "commands": ["bundle(4, 300)"], "expected": [1300, "1000 ? 1200"]},
-        {"action": "Apply volume price", "commands": ["unit = 500"], "expected": [1300, "1000 ? 1200 ? 1700"]},
-        {"action": "Return to one", "commands": ["bundle(1, 450)"], "expected": [500, "1000 ? 1200 ? 1700 ? 450"]},
-        {"action": "Return to the same total across two writes", "commands": ["Changes.group(() => { unit = 900; host.preview(due); unit = 450; })"], "expected": [900, "1000 ? 1200 ? 1700 ? 450"]}
+        {"action": "Open cart", "commands": [], "expected": ["â€”", "1000"]},
+        {"action": "Preview three, price at 400", "commands": ["bundle(3, 400)"], "expected": [1200, "1000 â†’ 1200"]},
+        {"action": "Preview four, price at 300", "commands": ["bundle(4, 300)"], "expected": [1300, "1000 â†’ 1200"]},
+        {"action": "Apply volume price", "commands": ["unit = 500"], "expected": [1300, "1000 â†’ 1200 â†’ 1700"]},
+        {"action": "Return to one", "commands": ["bundle(1, 450)"], "expected": [500, "1000 â†’ 1200 â†’ 1700 â†’ 450"]},
+        {"action": "Return to the same total across two writes", "commands": ["Changes.group(() => { unit = 900; host.preview(due); unit = 450; })"], "expected": [900, "1000 â†’ 1200 â†’ 1700 â†’ 450"]}
       ]
     },
     {
@@ -106,10 +106,10 @@
         {"action": "Replace with cat", "commands": ["edit('cat')"], "expected": ["Waiting", "", 1]},
         {"action": "Wait 200 ms", "commands": ["host.tick(200)"], "expected": ["Waiting", "cat", 0]},
         {"action": "Type dog then cat, deliver old reply before flush", "commands": ["edit('dog'); edit('cat'); host.reply(0,'old cat')"], "expected": ["Waiting", "cat", 1]},
-        {"action": "Wait another 200 ms", "commands": ["host.tick(200)"], "expected": ["Waiting", "cat · cat", 0]},
-        {"action": "Receive the new reply", "commands": ["host.reply(1, 'new cat')"], "expected": ["new cat", "cat · cat", 0]},
-        {"action": "Start another request", "commands": ["edit('dog')", "host.tick(200)"], "expected": ["Waiting", "cat · cat · dog", 0]},
-        {"action": "Close before the last reply", "commands": ["stop(); host.reply(2,'late dog')"], "expected": ["Waiting", "cat · cat · dog", 0]}
+        {"action": "Wait another 200 ms", "commands": ["host.tick(200)"], "expected": ["Waiting", "cat Â· cat", 0]},
+        {"action": "Receive the new reply", "commands": ["host.reply(1, 'new cat')"], "expected": ["new cat", "cat Â· cat", 0]},
+        {"action": "Start another request", "commands": ["edit('dog')", "host.tick(200)"], "expected": ["Waiting", "cat Â· cat Â· dog", 0]},
+        {"action": "Close before the last reply", "commands": ["stop(); host.reply(2,'late dog')"], "expected": ["Waiting", "cat Â· cat Â· dog", 0]}
       ]
     },
     {
@@ -130,18 +130,18 @@
       "fields": ["Draft", "Acknowledged", "Server", "In flight", "Paused"],
       "drain": "after each command and on mount",
       "steps": [
-        {"action": "Open document", "commands": [], "expected": ["A", "A", "A", "—", false]},
+        {"action": "Open document", "commands": [], "expected": ["A", "A", "A", "â€”", false]},
         {"action": "Type B", "commands": ["draft = 'B'"], "expected": ["B", "A", "A", "B", false]},
         {"action": "Undo before acknowledgment", "commands": ["draft = 'A'"], "expected": ["A", "A", "A", "B", false]},
         {"action": "Server accepts B", "commands": ["host.answer(true)"], "expected": ["A", "B", "B", "A", false]},
-        {"action": "Server rejects A", "commands": ["host.answer(false)"], "expected": ["A", "B", "B", "—", true]},
+        {"action": "Server rejects A", "commands": ["host.answer(false)"], "expected": ["A", "B", "B", "â€”", true]},
         {"action": "Retry same text", "commands": ["retry()"], "expected": ["A", "B", "B", "A", false]},
-        {"action": "Server accepts A", "commands": ["host.answer(true)"], "expected": ["A", "A", "A", "—", false]},
+        {"action": "Server accepts A", "commands": ["host.answer(true)"], "expected": ["A", "A", "A", "â€”", false]},
         {"action": "Clear document", "commands": ["draft = ''"], "expected": ["", "A", "A", "", false]},
-        {"action": "Accept empty document", "commands": ["host.answer(true)"], "expected": ["", "", "", "—", false]},
-        {"action": "Refuse startup before accepting a request", "commands": ["host.rejectStart = true; draft = 'C'"], "expected": ["C", "", "", "—", true]},
+        {"action": "Accept empty document", "commands": ["host.answer(true)"], "expected": ["", "", "", "â€”", false]},
+        {"action": "Refuse startup before accepting a request", "commands": ["host.rejectStart = true; draft = 'C'"], "expected": ["C", "", "", "â€”", true]},
         {"action": "Retry acquisition", "commands": ["retry()"], "expected": ["C", "", "", "C", false]},
-        {"action": "Acknowledge C", "commands": ["host.answer(true)"], "expected": ["C", "C", "C", "—", false]}
+        {"action": "Acknowledge C", "commands": ["host.answer(true)"], "expected": ["C", "C", "C", "â€”", false]}
       ]
     },
     {
@@ -206,7 +206,7 @@
       "input": "src/clock.rt.js",
       "sha256": "0db15e10633904cc3ad5ab42a9c79010e14dd2550d428c9f58c32107a78a6fdd",
       "mode": "typed",
-      "status": "deferred",
+      "status": "executable",
       "clause": "sec-reactivity",
       "owner": "countdown",
       "reads": "sample and deadline",
@@ -277,11 +277,11 @@
       "drain": "after each command and on mount",
       "steps": [
         {"action": "Open tag editor", "commands": [], "expected": ["red", "red / blue", 1, 0, ""]},
-        {"action": "Change red to teal", "commands": ["replaceFirst('teal')"], "expected": ["teal", "teal / blue", 2, 1, "red?teal"]},
-        {"action": "Preview gold, restore teal", "commands": ["previewAndRevert('gold')"], "expected": ["teal", "teal / blue", 2, 2, "red?teal · teal?gold · gold?teal"]},
-        {"action": "Stop display and edit again", "commands": ["stop(); replaceFirst('mint')"], "expected": ["mint", "teal / blue", 2, 3, "red?teal · teal?gold · gold?teal · teal?mint"]},
-        {"action": "Close history and keep editing", "commands": ["history(); replaceFirst('ivy')"], "expected": ["ivy", "teal / blue", 2, 3, "red?teal · teal?gold · gold?teal · teal?mint"]},
-        {"action": "Edit after both consumers have closed", "commands": ["replaceFirst('tan')"], "expected": ["tan", "teal / blue", 2, 3, "red?teal · teal?gold · gold?teal · teal?mint"]}
+        {"action": "Change red to teal", "commands": ["replaceFirst('teal')"], "expected": ["teal", "teal / blue", 2, 1, "redâ†’teal"]},
+        {"action": "Preview gold, restore teal", "commands": ["previewAndRevert('gold')"], "expected": ["teal", "teal / blue", 2, 2, "redâ†’teal Â· tealâ†’gold Â· goldâ†’teal"]},
+        {"action": "Stop display and edit again", "commands": ["stop(); replaceFirst('mint')"], "expected": ["mint", "teal / blue", 2, 3, "redâ†’teal Â· tealâ†’gold Â· goldâ†’teal Â· tealâ†’mint"]},
+        {"action": "Close history and keep editing", "commands": ["history(); replaceFirst('ivy')"], "expected": ["ivy", "teal / blue", 2, 3, "redâ†’teal Â· tealâ†’gold Â· goldâ†’teal Â· tealâ†’mint"]},
+        {"action": "Edit after both consumers have closed", "commands": ["replaceFirst('tan')"], "expected": ["tan", "teal / blue", 2, 3, "redâ†’teal Â· tealâ†’gold Â· goldâ†’teal Â· tealâ†’mint"]}
       ]
     },
     {
@@ -291,7 +291,7 @@
       "input": "src/cycle.rt.js",
       "sha256": "dbe896448288ed05f3dc0a26e73d6c8fff8c510666616b971d3b54745b42076a",
       "mode": "typed",
-      "status": "deferred",
+      "status": "executable",
       "clause": "sec-reactivity",
       "owner": "formula sheet",
       "reads": "branch, base and cyclic operands in both first/second and second/first pull orders",
@@ -302,13 +302,13 @@
       "fields": ["First", "Second", "Third"],
       "drain": "after each command and on mount",
       "steps": [
-        {"action": "Open linked sheet", "commands": [], "expected": ["#CYCLE", "#CYCLE", "—"]},
-        {"action": "Pull cached errors again", "commands": [], "expected": ["#CYCLE", "#CYCLE", "—"]},
-        {"action": "Break the link", "commands": ["linked = false"], "expected": ["10", "11", "—"]},
-        {"action": "Change the base", "commands": ["base = 30"], "expected": ["30", "31", "—"]},
-        {"action": "Link again", "commands": ["linked = true"], "expected": ["#CYCLE", "#CYCLE", "—"]},
-        {"action": "Edit inactive base", "commands": ["base = 9"], "expected": ["#CYCLE", "#CYCLE", "—"]},
-        {"action": "Repair again", "commands": ["linked = false"], "expected": ["9", "10", "—"]},
+        {"action": "Open linked sheet", "commands": [], "expected": ["#CYCLE", "#CYCLE", "â€”"]},
+        {"action": "Pull cached errors again", "commands": [], "expected": ["#CYCLE", "#CYCLE", "â€”"]},
+        {"action": "Break the link", "commands": ["linked = false"], "expected": ["10", "11", "â€”"]},
+        {"action": "Change the base", "commands": ["base = 30"], "expected": ["30", "31", "â€”"]},
+        {"action": "Link again", "commands": ["linked = true"], "expected": ["#CYCLE", "#CYCLE", "â€”"]},
+        {"action": "Edit inactive base", "commands": ["base = 9"], "expected": ["#CYCLE", "#CYCLE", "â€”"]},
+        {"action": "Repair again", "commands": ["linked = false"], "expected": ["9", "10", "â€”"]},
         {"action": "Open the third cell", "commands": ["expanded = true"], "expected": ["9", "10", "12"]},
         {"action": "Link all three and catch inside the loop", "commands": ["linked = true"], "expected": ["#CYCLE", "#CYCLE", "#CYCLE"]},
         {"action": "Break the overlapping cycles", "commands": ["linked = false"], "expected": ["9", "10", "12"]},

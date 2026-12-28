@@ -49,7 +49,7 @@ function choose(id: string) {
 }
 const Picker = () => @jsx {
   <role-picker value={selected} change={choose}>
-    <option disabled text="Choose a role…" />
+    <option disabled text="Choose a roleâ€¦" />
     @for (const r of options) @key(r.id) {
       <option value={r.id} text={r.label} />;
     }
