@@ -32,6 +32,7 @@ test('reject missing observations, broken imports, stale JSX, links and engine d
     m => { m.cases[0].steps[0].expected.pop(); },
     m => { m.cases[0].variants[0].after = -1; },
     m => { m.cases[0].steps[1].commands = ['Changes.group(switchToRight)']; },
+    m => { m.cases[0].status = 'deferred'; },
     m => { m.jsx.macro = m.jsx.demo; },
   ]) {
     const copy = JSON.parse(manifest);
@@ -40,6 +41,10 @@ test('reject missing observations, broken imports, stale JSX, links and engine d
     assert.throws(() => collect(base), assert.AssertionError);
   }
   writeFileSync(path, manifest);
+  const bridge = join(base, 'examples/reactivity/reactivity.js');
+  writeFileSync(bridge, 'export function memo() {}');
+  assert.throws(() => collect(base), assert.AssertionError);
+  writeFileSync(bridge, files.get('reactivity.js.txt'));
   const input = join(base, 'examples/reactivity/src/cart.rt.js');
   writeFileSync(input, files.get('cart.rt.js.txt').replace('./reactivity.js', './missing.js'));
   assert.throws(() => collect(base), /cart imports/);

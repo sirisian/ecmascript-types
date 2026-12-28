@@ -29,6 +29,9 @@ export function collect(base = root) {
   const { version, cases, jsx } = JSON.parse(manifest);
   assert.equal(version, 1);
   const files = new Map([['cases.json', manifest]]);
+  const bridge = text(join(dir, 'reactivity.js'));
+  assert.equal(bridge, 'export { memo, effect, Changes, isCycle } from "std:reactivity";\n');
+  files.set('reactivity.js.txt', bridge);
   const example = text(join(base, 'examples/jsx.md'));
   for (const part of ['macro', 'demo']) {
     const heading = '## The ' + part[0].toUpperCase() + part.slice(1);
@@ -44,7 +47,7 @@ export function collect(base = root) {
     ids.add(id);
     assert.equal(input, 'src/' + id + '.rt.js');
     assert(document.includes('[' + id + '](examples/reactivity/' + input + ') | ' + steps.length + ' |'), id + ' checkpoints');
-    assert.equal(c.status, 'deferred');
+    assert.equal(c.status, c.phases.every(phase => phase <= 2) ? 'executable' : 'deferred');
     assert(['application', 'pattern', 'smoke'].includes(c.group));
     assert(c.phases.length && c.phases.every(n => Number.isInteger(n) && n >= 1 && n <= 9));
     assert(/^sec-[a-z-]+$/.test(c.clause));
@@ -102,5 +105,5 @@ if (import.meta.filename === resolve(process.argv[1])) {
     'Usage: node check.mjs [--sync] [engine-checkout]');
   const files = collect();
   if (args.length) compare(files, args[0], sync);
-  console.log('Checked ' + (files.size - 3) + ' modules, manifest and JSX sources' + (args.length ? ' against engine' : ''));
+  console.log('Checked ' + (files.size - 4) + ' modules, manifest and JSX sources' + (args.length ? ' against engine' : ''));
 }

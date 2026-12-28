@@ -1,5 +1,7 @@
 # Module reference bindings
 
+A [memo read](reactivity.md#lazy-declarations) follows every forwarding step. It depends on both the selected location and the value read there. Redirecting to a location holding the same value retires the old edge. Initialization, target loss and invalidation remain observable through a named or namespace import. Importers acquire no rebinding rights. The same distinction between a live alias and an evaluated default expression applies to a memo itself.
+
 A module-level `let ref` or `const ref` reads through its location just like a reference binding in a block or function. Exporting the binding preserves that behaviour. Named imports, re-exports and module namespace reads observe the current referent, including changes to the referent and permitted rebinding by the declaring module.
 
 ```js

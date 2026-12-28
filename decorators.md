@@ -529,6 +529,8 @@ namespace Reflect {
 
 ### Let / Const
 
+The standard [memo declaration](reactivity.md#lazy-declarations) uses one initialized `@memo const` identifier. Resolve the actual identity of the `std:reactivity` export, including aliases. It captures an initializer before evaluation and never reads a value to construct a decorator context. A lexical memo is read like the result of its initializer. Ordinary decorators below keep their usual application order.
+
 ```js
 namespace Reflect {
 	type LetReflection<T: type = any> = {
@@ -1314,6 +1316,7 @@ function signal<T: type, TClass: type>(
 	};
 }
 
+// User-defined getter decorator local to this example.
 function memo<T: type, TClass: type>(
 	{ type: originalGetter }: Reflect.ClassGetter.<T, TClass>,
 ): () => T {
@@ -1665,6 +1668,7 @@ namespace Reflect {
 	<summary>Expand for example</summary>
 
 ```js
+// User-defined function decorator with its own metadata.
 const memoKey = Symbol('memo');
 
 partial interface FunctionMetadata {
@@ -1987,6 +1991,7 @@ match (command) {
 
 // A `do` block and a `do *` block are blocks too, and are the only ones whose
 // decorator may RETURN a replacement, since they are the only ones with a value.
+// This block uses a separate user-defined block decorator.
 const config = @memo do { expensiveParse(readFile(path)) };
 for (const v of @take(3) do * { yield* head(); yield* tail(); }) { use(v); }
 ```

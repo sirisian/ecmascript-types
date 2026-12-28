@@ -1,5 +1,7 @@
 # Stores to immutable bindings
 
+A [memo](reactivity.md#lazy-declarations) is an immutable `const`. Ordinary assignment, update and rebinding restrictions apply. There is no addressable result slot for `ref`. Invalidation only discards a cached outcome.
+
 JavaScript throws when a line that assigns a `const` runs. In typed code the mistake is reported where it is written, since the declaration a name belongs to is known without running anything.
 
 ```js

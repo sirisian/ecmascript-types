@@ -1,5 +1,7 @@
 # Type-checking diagnostics
 
+A [memo declaration](reactivity.md#lazy-declarations) preserves syntax errors and established static judgments, including storage and annotation checks. When the standard identity resolves at declaration evaluation, an incompatible declaration shape throws `TypeError` before its initializer. Admission of a dynamic value occurs on demand. The same error is rethrown while its inputs stay current. `isCycle(error)` distinguishes cyclic evaluation from other throws.
+
 The specification defines which programs are rejected. Diagnostic identifiers explain those rejections to people and tools; an identifier does not add a rejection rule. engine262 is a proof of concept against that specification, not its semantic authority.
 
 `StaticTypeError` identifies a type violation found before the candidate source body executes. It inherits from `Error`, separately from `SyntaxError` and the dynamic `TypeError` boundary. Like other native errors it accepts a message and an optional cause, supports subclassing, and has a constructor in each realm. The formal definition is `sec-statictypeerror-objects`.
