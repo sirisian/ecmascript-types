@@ -5703,7 +5703,7 @@ The following global objects could be used as types:
 
 ### Reactivity
 
-[Reactivity](reactivity.md) describes demand-driven formulas, scoped effects and [live queries](reactivity.md#live-queries) over ordinary storage. The [captured JSX demo](examples/jsx.md#the-demo) uses the same view across two independent panels. The [sample editor](reactivity.md#array-observations-and-borrow-validity) shows array edits through old aliases, a reference and a window.
+[Exact history](reactivity.md#exact-history) records an authorized graph independently of display lifetime. Check [storage coverage](reactivity.md#observation-coverage) before relying on a backing. [Reactivity](reactivity.md) describes demand-driven formulas, scoped effects and [live queries](reactivity.md#live-queries) over ordinary storage. The [captured JSX demo](examples/jsx.md#the-demo) uses the same view across two independent panels. The [sample editor](reactivity.md#array-observations-and-borrow-validity) shows array edits through old aliases, a reference and a window.
 
 ### Standard Library
 

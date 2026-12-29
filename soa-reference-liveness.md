@@ -41,3 +41,7 @@ The invariants are uniform use-time failure, no stale-location revival, detached
 Sources: [Rust Vec capacity and reallocation](https://doc.rust-lang.org/std/vec/struct.Vec.html#capacity-and-reallocation), [Rust Copy](https://doc.rust-lang.org/std/marker/trait.Copy.html). Rust's safe borrowing prevents many such programs before execution; this proposal deliberately uses garbage-collected reachability and runtime liveness checks. That limits the analogy.
 
 The verification scope covers owned SoA relocation, element removal/regrowth, detached copies, nested views and current out-of-bounds buffer-view failures. The broader lifetime semantics of resizable buffer views are a separate audit boundary.
+
+## Observation of columns
+
+An element method, a column projection and an overlapping buffer may all reach the same lanes. Until every legal writer publishes through a proven owner, decline direct [observation](reactivity.md#observation-coverage) of this backing. Use an independently copied snapshot or publish an immutable packet under the source synchronization contract. Copying a reference alone does not isolate the column.

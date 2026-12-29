@@ -8,7 +8,7 @@ import { collect, compare } from './check.mjs';
 test('all application checkpoints, including host-only steps, have a pinned source', () => {
   const { cases } = JSON.parse(collect().get('cases.json'));
   assert.deepEqual(cases.filter(c => c.status === 'executable').map(c => c.id).sort(),
-    ['addresses', 'autosave', 'bindings', 'bulk', 'cart', 'clock', 'cycle', 'dispatch', 'editor', 'feed', 'ledger', 'picker', 'search', 'todo']);
+    ['addresses', 'autosave', 'bindings', 'bulk', 'cart', 'clock', 'cycle', 'dispatch', 'editor', 'feed', 'history', 'ledger', 'picker', 'playlist', 'sampler', 'search', 'studio', 'todo']);
   const groups = Object.groupBy(cases, c => c.group);
   const counts = group => Object.fromEntries(group.map(c => [c.id, c.steps.length]));
   assert.deepEqual(counts(groups.pattern), {
@@ -24,6 +24,7 @@ test('reject missing observations, broken imports, stale JSX, links and engine d
   for (const path of ['README.md', 'reactivity.md', 'examples/jsx.md', 'examples/linq.md', 'examples/reactivity',
     'array-numeric-arguments.md', 'array-insertion-initialization.md', 'array-growth-initialization.md',
     'scalar-rest-storage.md', 'typed-store-observations.md', 'typed-storage-deletion.md',
+    'memorylayout.md', 'derived-view-validity.md', 'soa-reference-liveness.md', 'threading.md',
     'references.md', 'reference-loop-liveness.md']) {
     cpSync(new URL('../../' + path, import.meta.url), join(base, path), { recursive: true });
   }

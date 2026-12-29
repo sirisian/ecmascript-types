@@ -32,7 +32,7 @@ export function collect(base = root) {
   const bridge = text(join(dir, 'reactivity.js'));
   assert.equal(bridge, 'export { memo, effect, Changes, isCycle, view } from "std:reactivity";\n');
   files.set('reactivity.js.txt', bridge);
-  for (const name of ['layout.js', 'view-types.rt.js', 'render-trace.js']) files.set(name + '.txt', text(join(dir, name)));
+  for (const name of ['layout.js', 'view-types.rt.js', 'render-trace.js', 'playlist-adapter.js']) files.set(name + '.txt', text(join(dir, name)));
   const studio = text(join(dir, 'studio-core.rt.js'));
   assert.equal(studio, text(join(dir, 'src/studio.rt.js')).split('const historySession')[0]
     .replace(/^import jsx.*\n/m, ''), 'review studio core');
@@ -58,7 +58,7 @@ export function collect(base = root) {
     ids.add(id);
     assert.equal(input, 'src/' + id + '.rt.js');
     assert(document.includes('[' + id + '](examples/reactivity/' + input + ') | ' + steps.length + ' |'), id + ' checkpoints');
-    assert.equal(c.status, c.phases.every(phase => phase <= 7) ? 'executable' : 'deferred');
+    assert.equal(c.status, 'executable');
     assert(['application', 'pattern', 'smoke'].includes(c.group));
     assert(c.phases.length && c.phases.every(n => Number.isInteger(n) && n >= 1 && n <= 9));
     assert(/^sec-[a-z-]+$/.test(c.clause));

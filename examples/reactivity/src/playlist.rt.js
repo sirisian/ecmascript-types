@@ -31,67 +31,14 @@ const Show = () => @jsx {
   </panel>;
 };
 
-function indexOfToken(token: string): uint64 {
-  for (const i of 0..<track.length) {
-    if (track[i].token === token) return i;
-  }
-  throw new Error("The target disappeared");
-}
-function undoAlice(expectedEpoch: string) {
-  // The transport checks gap-free coverage and the current base before entry.
-  host.requireContinuousHistory(expectedEpoch);
-  host.requireTokens(track, ["a", "x", "y", "c", "d"]);
-  host.requireUnused("b2");
-  const restored = new Clip("b2", "Echo"); // from immutable pre-image
-  // Capture the intended identities. Resolve the insertion after removal.
-  const remove = "x";
-  const anchor = "c";
-  Changes.group(() => {
-    track.splice(indexOfToken(remove), 1);
-    track.splice(indexOfToken(anchor), 0, restored);
-  });
-}
-
-// Validated body of a command from the two-editor transport.
-class Edit {
-  readonly id: string;
-  readonly gap: uint64;
-  readonly remove: string | null;
-  readonly add: Clip;
-  constructor(id: string, gap: uint64, remove: string | null, add: Clip) {
-    this.id = id;
-    this.gap = gap;
-    this.remove = remove;
-    this.add = add;
-  }
-}
-
-function receive(edit: Edit, prior: Edit | null) {
-  // Check identity, common base, gap, authorization and unused token.
-  // Return false on exact retry. Conflicts and missing history throw.
-  if (!host.admitPair(edit, prior)) return;
-
-  // At most one earlier delivery at this gap. Both edits add one clip.
-  let at: uint64 = edit.gap;
-  if (prior !== null && prior.id < edit.id) at++;
-  const target = edit.remove;
-  if (target === null) {
-    track.splice(at, 0, edit.add);
-  } else {
-    const victim = indexOfToken(target);
-    if (victim === at) {
-      track.splice(at, 1, edit.add);
-    } else {
-      // In this protocol only an intervening peer insert can separate them.
-      if (victim !== at + 1) throw new Error("Unexpected anchor");
-      Changes.group(() => {
-        track.splice(victim, 1);
-        track.splice(at, 0, edit.add);
-      });
-    }
-  }
-  host.recordDelivery(edit.id); // only after success
-}
-
-const a = new Edit("01", 1, "b", new Clip("x", "Solo"));
-const b = new Edit("02", 1, null, new Clip("y", "Drums"));
+// An editor owns the journal. Opening, hiding or replacing Show does not
+// affect its lifetime. The application can also use the controlled log alone.
+const startHistory = () => Changes.open(track);
+const editor = playlistAdapter(track, fn => Changes.group(fn),
+  (token, song) => new Clip(token, song), "mix", "E", 0, () => host.authorized());
+const receive = message => editor.receive(message);
+const undoAlice = epoch => editor.undoAlice(epoch, "b2");
+const a = Object.freeze({ id: "01", doc: "mix", era: "E", revision: 0,
+  gap: 1, anchor: "b", remove: "b", token: "x", song: "Solo" });
+const b = Object.freeze({ id: "02", doc: "mix", era: "E", revision: 0,
+  gap: 1, anchor: "b", remove: null, token: "y", song: "Drums" });

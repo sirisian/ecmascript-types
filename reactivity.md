@@ -75,6 +75,7 @@ These are the call shapes for completion and documentation. Infer `T` from the s
 | `run.closed` | Read-only `boolean` |
 | `run.defer(release)` | `release: () => void`, returns `void` |
 | `Changes.group(body)` | `body: () => T`, returns `T`, including a returned promise |
+| `Changes.open(root, options?)` and `Changes.observe(root, sink, options?)` | [Exact history](#exact-history) reader and stop handle |
 | `isCycle(error)` | Accepts any value, returns `boolean` |
 
 Both registrations return before selection. Stop cancels initial or pending work and is safe to repeat. The host stages selections after the command and outer group finish. A write invalidates synchronously. Recheck each candidate before delivery and again after cleanup. Skip obsolete values and schedule a fresh pass. Compare with the last successful delivery using SameValue, including the signed-zero and NaN rules. Only selection collects. Calls to sinks, setup and releases are ordinary typed calls with exactly the arguments shown.
@@ -450,11 +451,185 @@ The [macro and demo](examples/jsx.md#the-demo) lower dynamic fields to evaluator
 The [rendered check](examples/reactivity/render-check.py) uses real offscreen widgets on the same trace as the deterministic interpreter host. Widget focus and selection are separate assertions from simulated focus. The host-only checks never open a recorder. See the [JSX coverage notes](examples/jsx.md#coverage-notes) for the scanner's scope.
 
 
+## Exact history
+
+The preview needs the latest color. The editor needs both changes when a preview turns gold and then reverts to teal. Give each its own lifetime. A journal starts on an authorized root with its existing identity, including aliases saved before opening. Reading ordinary data, declaring a memo and opening a live view leave history off.
+
+```js
+import { Changes, effect, memo } from "std:reactivity";
+
+const tags: [].<string> = ["red", "blue"];
+const original = tags;
+@memo const label = tags.join(" / ");
+const stopDisplay = effect(() => label, paint);
+const reader = Changes.open(tags);
+const replica = decode(reader.baseline);
+
+Changes.group(() => {
+  original.splice(0, 1, "gold");
+  original.splice(0, 1, "red");
+});
+const batch = reader.next();
+applyGroup(replica, batch);            // revision 1, two splices
+stopDisplay();
+original.push("green");                // revision 2
+applyGroup(replica, reader.next());
+reader.close();
+```
+
+This fragment uses application helpers for painting and replica storage. The [tag editor](examples/reactivity/src/history.rt.js) and [studio](examples/reactivity/src/studio.rt.js) use push delivery. Save the baseline before the first delivery. Keep the stop handle with the editor. A window may unmount and remount without touching the journal.
+
+| Call or property | Result |
+| --- | --- |
+| `Changes.open(root, options?)` | A pull reader. Its `baseline` is available synchronously. |
+| `reader.next()` | One complete group, `undefined` when pending, one terminal gap, or `{kind: "closed"}` after close. |
+| `reader.close()` | Release the root, pending groups and baseline. Repetition is harmless. |
+| `Changes.observe(root, sink, options?)` | A stop function with a `baseline` property. The owner agent calls the sink with one complete group or terminal gap per call, in order, with no initial callback. |
+| `stop()` | Cancel outstanding deliveries immediately. A closed or gapped handle has an undefined baseline. Previously delivered images remain usable. |
+
+Calls require the owning agent and realm outside collection. This includes opening, reading a baseline, consuming, closing and stopping. Borrowing the method or its realm’s `Reflect.apply` grants no access. Use an owner function to deliberately export an approved result. A failed access leaves the queue and registration intact. Invalid arguments and unsupported openings throw `TypeError`. Use an ordinary options object with only own data fields. The default `profile: "descriptors"` retains writable, enumerable, configurable, declared type and position information. It admits locked fields and frozen data. The optional `"data"` profile admits only default writable, enumerable, configurable untyped slots and writable array length. Both profiles require representable public own string data throughout the reachable graph. An inherited property is outside that projection. Accessors, functions, symbols, proxies and holes cannot provide a baseline. A class can expose public data while keeping its private elements outside history. Private reads can still participate in a memo. A generated getter does not turn its backing slot into a public data property.
+
+The default limits are 256 unread groups and 8 MiB of encoded data including an unfinished group. Set `maxGroups` and `maxBytes` to positive safe integer Numbers. The baseline must also fit the byte limit separately. These are logical payload budgets. A large model may call for a smaller authorized root. The graph stays live while the journal is open. Do not keep a journal merely to read four rows.
+
+### Replay format
+
+These are descriptive types for consumers. A record and its nested containers are frozen. Use the actual stored scalar for comparison, including the full width of a `uint64`, signed zero and present `undefined`. Field names ending in Version are local node versions. A revision orders sealed groups in a single epoch.
+
+```ts
+type Absent = { present: false }
+type Field = {
+  key: string, present: true, placement?: number,
+  writable: boolean, enumerable: boolean, configurable: boolean, declared?: string
+} & ({ value: Scalar, type: string } | { ref: number, version: number } | { inline: Definition })
+type Definition = {
+  id: number, version: number, type: string, array: boolean, inline: boolean,
+  extensible: boolean, lengthWritable?: boolean, fields: Field[]
+}
+type Baseline = { root: 1, epoch: symbol, revision: 0, definitions: Definition[] }
+type Publication = {
+  ordinal: number, physical: symbol, owner: number, version: number,
+  nextVersion: number, definitions: Definition[], paths?: string[][]
+}
+type SetOperation = Publication & {
+  kind: "SetOperation", key: string, position: number, isNew: boolean,
+  before: Field | Absent, after: Field
+}
+type UnsetOperation = Publication & {
+  kind: "UnsetOperation", key: string, position: number, isNew: false,
+  before: Field, after: Absent
+}
+type SpliceOperation = Publication & {
+  kind: "SpliceOperation", start: number, removed: Field[], inserted: Field[]
+}
+type Group = {
+  kind: "group", epoch: symbol, root: 1, group: symbol, base: number,
+  revision: number, edits: (SetOperation | UnsetOperation | SpliceOperation)[]
+}
+type Gap = { kind: "gap", epoch: symbol, reason: "authority" | "coverage" | "overflow" }
+```
+
+`Scalar` stands for an admitted immutable primitive. A definition uses storage order for record fields and ascending index for arrays. Array length follows from the fields. Type text describes the stored type. It cannot grant access or construct a nominal instance. These in-memory records require an application codec before transport. Plain JSON loses symbols, widths, signed zero and own undefined.
+
+1. Allocate a replica node for every definition before wiring edges. Node 1 is the root. References name node identity at a particular cut. Each node has its own current version. Do not duplicate a child for each incoming edge. Inline images have ID and version zero and belong to their containing field.
+2. Check the epoch, base revision and order of edits. Install each edit's newly reachable definitions together. For every edit check the owner version and before-image, including the referenced node's version at this cut. Apply the edit once. Advance the owner's version and, after the last edit, the root revision. A detached cycle stops contributing. A reintroduced node gets a fresh definition at a newer version.
+3. With `paths: true`, each edit additionally lists simple paths from this root to the owner **before** the edit. An edit at the root has path `[]`. Sharing can produce many paths. Prefer the owner ID for replay. Registrations covering the same write share its `physical` symbol and group identity. Each has its own epoch, graph and paths.
+4. Invert a group in reverse ordinal order with the same checks against after-images. Restore the prior field at its recorded position, remove a creation, or replace the inserted range with the removed range and its placements. Restore the replica's previous versions. Live undo performs fresh checked writes. It can fail and cannot recreate a dead borrow.
+
+In the studio both phone and print initially name the same empty style. Setting accent to `undefined` creates a present key and disables both previews. Deleting the key later restores inheritance. Undo that deletion by **defining the key with undefined**. Undo its original creation by deleting it. Undo the print split by reconnecting its old node, preserving sharing. The paper definition continues to say Plum even after the live paper changes. The nine checkpoints produce nine edits in eight groups and ten paints including initial delivery. The reversed preview contributes two edits and no paint.
+
+### Publication and recovery
+
+| Source action | Journal result |
+| --- | --- |
+| Add or replace own data, change an admitted descriptor, write through a live alias | One Set at the physical owner. Derive `isNew` from prior own presence. An inline mutation replaces its enclosing slot. |
+| Delete a record field | One Unset with its old position and value. A missing key is silent. |
+| Dense push, pop, shift, unshift, splice or resize | One normalized splice for proven uninterrupted movement. Include initialized defaults once. Preserve suffix placements. Equal explicit reinsertion has a fresh placement. |
+| Proven sort or reverse | One range carrying the actual input placements in the new order. Equal values may exchange places. Identity order is silent. |
+| Fill or copyWithin | Effective destination Sets in execution order. A copied destination acquires a distinct placement. |
+| Callback, cancellation, refusal or failure | Flush any committed prefix before reentry. Use actual existing-position Sets and contiguous published tail changes. Keep independent nested changes. End the interval if the prefix cannot be represented. |
+| Unchanged scalar, failed admission, unused reserve change, display sort, viewport movement | No content edit from that action. Legal stores made during preparation still count. |
+
+For `[16,28,40,32]` with index 2 locked, a refused `splice(1,2,36,44)` leaves one Set at 1 from 28 to 36. On `[1,2,3]` with index 1 non-configurable, a blocked shrink to zero leaves one tail splice removing 3 at 2. Read the before-image after any argument conversion effects. A recorder opened by the conversion starts at that instant. A subscription opened inside a group sees only its remaining suffix. Group exit seals successful edits even when the body throws. A returned Promise ends the synchronous group. Two top-level groups can have one paint. Push delivery takes a bounded batch in a job. Writes by a sink wait for another job and sink failures go to the host.
+
+An unsupported new edge, descriptor, observable hole, prototype or extensibility transition, change in length writability or uncovered backing ends the affected interval. Loss of permission suppresses even queued data. A slow consumer or oversized group also ends its interval. Consume one gap with no edit payload, discard dependent speculative work and reopen from a fresh authorized baseline. A new epoch establishes future coverage only. The source operation keeps its ordinary completion and surviving effects. A display can recover independently by reopening its cursor.
+
+### Two concurrent playlist commands
+
+The [adapter](examples/reactivity/playlist-adapter.js) is an application script loaded in the same realm before the [playlist module](examples/reactivity/src/playlist.rt.js). The transport authenticates immutable clips and commands and supplies `host.authorized`. The editor can open `startHistory()` independently of either display. The adapter controls its own log for this one replacement and insertion pair. It binds each command ID to document, epoch, base revision, original target, anchor and payload. It checks membership and permission around writes, resolves anchors after removal and orders simultaneous additions by ID. A token identifies a placement even when two songs both read Echo.
+
+| Local command or exchange | Source after application | Starts in the two passes |
+| --- | --- | --- |
+| Alice replaces b | a x c d | 1 and 5 |
+| Bob inserts before b | a y b c d | 1 and 6 |
+| Alice receives Bob | a x y c d | 2 and 7 |
+| Bob removes b, then inserts x | a y c d, then a x y c d | 2 and 6, then 1 and 6 |
+| Undo Alice | a y c d, then a y b2 c d | 1 and 5, then 2 and 7 |
+
+An exact retry is silent. Reusing the ID for another payload conflicts. A missing interval or failed second write blocks dependent commands and undo. Keep the first write, install verified membership and call `resynchronize` with a new epoch and base. Preserve accepted IDs across reset. The example tests lengths 1–12, every gap before an original element, both tie policies and both arrivals. General concurrent edits, transport authority and durable storage remain application concerns.
+
+## Observation coverage
+
+| Storage or operation | Live reads and loss | Exact history |
+| --- | --- | --- |
+| Same-agent lexical bindings and ordinary data | Follow actual reads on first demand, even through old aliases. Disposal removes interest. | Open on an object root. Rebinding a variable does not retarget an open journal. |
+| Reference classes, private fields, getters | Follow backing reads, receiver and permissions. A detached reference child keeps its own identity. | Public own data only. No getter calls or private projection. Decline protected or incomplete storage. |
+| Dense owned growable typed arrays | Track selected values, length, capacity, placement or allocation generation as needed. Existing valid spans and refs keep ordinary liveness rules. | Record the owner, including forwarded writes. A borrowed window cannot serve as an independent history root. |
+| Inline values, bit fields, tuples and fixed arrays | Follow proven live owner paths through aliases and methods. Copies are independent. | Replace one enclosing slot. Require complete public aggregate images. Decline unproven ownership, private parts and reference-bearing embedded images. |
+| [Materialized bytes](memorylayout.md), [overlapping views](derived-view-validity.md), [SoA columns](soa-reference-liveness.md), platform TypedArrays, proxies and uncovered exotic storage | Decline unsupported direct reads during collection. Invalidate caches, staged requests and affected cursors before exposure. Ordinary operations retain their original behavior. | Reject opening or send a coverage gap. |
+| [Shared heaps and cancellation](threading.md) | Before an uncontrolled writer can act, invalidate the whole sharing domain. Notify owners on their own agent. Reject cache hits even after worker exit. | Authority gap without values. No new baseline in an uncontrolled domain. Cleanup retains its own locks and pins. |
+
+A view snapshot fixes membership. References in the snapshot can still point to mutable objects. For an immutable export, copy the needed fields to scalar data and freeze each level. For a host source whose writers are outside the engine, publish a replacement explicitly on the owning agent. For example, the following host adapter receives a coherent packet under the source's synchronization contract. Packet acquisition and copying run outside collection.
+
+```js
+import { memo, effect } from "std:reactivity";
+let published = Object.freeze([]);
+function acceptPacket(packet) {
+  const rows = Array.from(packet, row => Object.freeze({ id: row.id, level: row.level }));
+  published = Object.freeze(rows);       // id and level are immutable scalars
+}
+@memo const count = published.length;
+const close = effect(() => count, paintCount);
+```
+
+Publication reports delivered packets. It makes no claim about intermediate foreign writes. Tooling should flag snapshots captured outside selectors when a live result is expected, show the first unsupported read and its backing, distinguish a stale borrow from a missing index and point to the invalidating operation. Show global ordering, joins, large path sets and deep recording as separate costs. Private diagnostics may identify a lexical site to authorized code. They must never print private values or another root's path.
+
+### Costs and evidence
+
+| Work | Cost to budget |
+| --- | --- |
+| First scalar read and point store | One observed location and dependent links. Invalidate interested readers even outside collection. Separate the active-reader guard on loads from the interest guard on stores. Recheck both across callbacks, eval, native calls and suspension. |
+| First four rows of a known dense run | One run and a cursor, then four loads and four placement tokens. At lengths 20, 100,000, 1,000,000 and 10,000,000 the engine262 logical source reports 72 metadata bytes before and after extraction, zero after last close. No row reads at open. These counters exclude object headers, source storage and the result. |
+| Full scan, filtering and global order | A full scan visits every candidate. Global sort can read all keys and perform O(n log n) comparisons before returning a page. Include retained contenders and indexes. |
+| Joins and repeated views | Budget both input key scans and a lookup index, plus returned matches. Repeated segments share source storage but need distinct output occurrence paths and UI keys. |
+| Deep recording | Baseline work and storage grow with the reachable nodes and fields. Charge retained before-images, definitions, pending groups and requested paths separately. Simple path count can grow exponentially. The interpreter updates existing scalar slots in flat arrays directly. Forty point writes need only the opening scan. For general graphs it rebuilds reachable membership on a publication, including each expanded destination. A large edit or many readers can make this expensive. |
+| Last disposal | Release reader edges, branches, cursor fragments and private journal state. A retained delivered image belongs to its consumer. Collector tests supplement deterministic ownership counts. |
+
+For a native implementation, keep metadata outside shapes and packed elements. A first observer may appear inside a warmed writer. Reconstruct the owner, active interval and placement at every optimization exit. Compare an unmodified engine with dormant observation, unrelated interest, sparse interest, full interest and post-disposal at the same call sites. Hold work and callbacks constant. Measure cold and warm distributions, allocations, code size, inline caches, pauses, deoptimization and cross-agent synchronization. Vary insertion argument count independently of prior length. Record build, hardware, samples and raw results. Native timing, physical allocation, synchronization and focus on a production host remain pending. Interpreter counters and offscreen focus checks cover different questions.
+
+### Recording decisions
+
+| Direction and decision | Ergonomics | Prior art including Rust | Engine cost | Correctness and liveness | Other |
+| --- | --- | --- | --- | --- | --- |
+| **Choose explicit consumer lifetimes and authorized graph projection** | Open once, edit through old aliases, stop independently of rendering. | Rust scope guards model cleanup. Explicit close handles work across async UI lifetimes without assuming deterministic finalization. | Pay for deep attachment only while recording. | Pre-edit edges, versions and committed prefixes survive reentry. | Separate grants and budgets. |
+| Reject always-on history | Easy first undo, surprising retained data before consent. | A Rust iterator or borrow supplies no retrospective log. | Every write and detached node can incur retention. | No prior authorization cut and no bounded replay promise. | Violates minimization. |
+| Reject deriving history from effects or view deltas | Simple for rendering, loses reverted previews. | Rust watch channels expose the latest value. A full event sequence needs a separate queue. | Cheap coalescing. | Cannot reconstruct a removed alias, duplicate placement or failed prefix. | Display closure changes recording lifetime. |
+| **Choose descriptor images by default, with restricted data consumers** | Opening a locked sampler works. Simpler consumers can decline it. | Rust structural copies can preserve typed values. JavaScript property attributes need additional representation. | Store flags and declared types per slot. | Replay preserves absence, width and actual locks. Recheck live undo. | No private storage in records. |
+| Reject live objects or JSON as the sole before-image | Familiar values until later writes or serialization change them. | A Rust shared reference also lacks version history. A deep clone needs explicit alias handling. | Retains sources or copies large graphs repeatedly. | Loses versions, numeric distinctions, cycles or own undefined. | Can disclose later changes. |
+| **Keep conflict resolution in the application** | The editor knows whether a repeated song is the same placement. | Rust collections provide indexed operations. A replicated sequence additionally needs a stable application identity and merge policy. | No conflict metadata for local-only edits. | Check anchors, authority, retries and partial completion against the original document. | Reject universal positional rebasing because numeric offsets cannot encode user intent. |
+
+### Borrowing a history method
+
+| Direction | Ergonomics | Prior art | Optimized engine cost | Correctness | Host consequence |
+| --- | --- | --- | --- | --- | --- |
+| Accept possession alone. Rejected. | Easy to forward, easy to drain someone else’s reader. | A JavaScript iterator can usually be handed on. Rust needs an explicit move or borrow to transfer a reader. | One handle check. | Cannot enforce owner-realm admission or teardown. | Leaks the stream on accidental handoff. |
+| Inspect the immediate built-in frame. Rejected. | A direct call and a forwarded call can disagree. | Built-ins enter their own realm. A Rust call through a wrapper does not give its caller a new borrow. | One frame load. | A borrowed forwarding method can make a foreign caller look local. | Lets the caller consume a group or suppress the owner’s delivery. |
+| Check the nearest application or host caller. Adopted. | A borrowed method fails before touching the reader. The owner can export a deliberate function. | Rust can keep a reader private behind a function returning selected data. Realms are an additional JavaScript boundary. | Carry the caller realm across native forwarding or recover it at the history call. No check on ordinary stores. | Preserves agent and realm ownership and the unread interval. | Host entries supply an explicit realm. Revocation remains separate. |
+
 ## Fixtures
 
 [Case manifest](examples/reactivity/cases.json) · [JSX macro](examples/jsx.md#the-macro) · [Runnable demo](examples/jsx.md#the-demo)
 
-The sources are typed modules. The `typed+jsx` mode additionally requires the captured JSX preprocessor. Commands, host callbacks, clock ticks and frame controls in the manifest describe host scenarios. They are data, never dynamically evaluated. A command string is one event, with a drain at its end. For an empty command list, sample the named fields and drain once. For a variant, replay the indicated number of completed steps in a fresh instance before taking the alternate action. Zero means immediately after registration, before the first pull or drain. Two strings in one row include a drain between them. Mount precedes the first drain. Read expected fields in declaration order. A history target names the root eligible for an independent authorized recorder in that scenario. `none` requests no recording. Fourteen modules now have executable coverage. The ledger combines bounded host checks on a logical ten-million-row source with rendered-input checks on a small typed account. The sampler and repeated playlist have live input checks. Their history steps, the full studio and the history editor are deferred.
+The sources are typed modules. The `typed+jsx` mode additionally requires the captured JSX preprocessor. Commands, host callbacks, clock ticks and frame controls in the manifest describe host scenarios. They are data, never dynamically evaluated. A command string is one event, with a drain at its end. For an empty command list, sample the named fields and drain once. For a variant, replay the indicated number of completed steps in a fresh instance before taking the alternate action. Zero means immediately after registration, before the first pull or drain. Two strings in one row include a drain between them. Mount precedes the first drain. Read expected fields in declaration order. A history target names the root eligible for an independent authorized recorder in that scenario. `none` requests no recording. All eighteen scenarios have executable checks. The ledger combines bounded host checks on a logical ten-million-row source with rendered-input checks on a small typed account. The sampler, repeated playlist, studio and tag editor exercise independent recording. Load the playlist adapter before the playlist module.
 
 | Module | Checkpoints | Owner and purpose |
 | --- | ---: | --- |

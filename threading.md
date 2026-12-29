@@ -307,3 +307,7 @@ Because a ```Map``` or ```Set``` is a shared object like any other, one instance
 # Node.js, Deno, etc
 
 Node.js would use this as well, where offloading parsing and expensive operations to threads is very beneficial and where the shared-heap model avoids the serialization that Worker threads currently pay.
+
+## Observing a sharing domain
+
+A worker can retain an old writable alias. Before uncontrolled sharing, invalidate [reactive](reactivity.md#observation-coverage) caches and staged requests across the affected domain. End open journals with an authority gap. Only the owner agent delivers notifications. Worker exit cannot certify a new baseline. Cancellation leaves a suspended cleanup in possession of its own pins and lock until it repairs the protected state and unwinds. Disposal of an observer grants no release authority.

@@ -421,3 +421,7 @@ const a: [].<A> = [0, 1, 2];
 // Object.defineProperty(A, 'b', { value: 0, writable: true, type: uint8 });
 // TypeError: A is sealed; its layout is fixed at declaration
 ```
+
+## Observation and layout
+
+Keep [reactive owner provenance](reactivity.md#observation-coverage) out of the bytes. A method, nested reference or bit-field write updates its live enclosing slot once. An ordinary copied value has its own storage. Before exposing an overlapping byte writer without a publication protocol, invalidate affected readers and end open journals with a gap. The legal byte operation retains its ordinary behavior.

@@ -43,3 +43,7 @@ A proposal Span's `buffer` accessor requires a valid source. A raw ArrayBuffer s
 | Validate proposal-view acquisition; retain independent raw buffer identity after success | The explicit `.buffer` step changes the contract visibly. A wrong attempt on a stale view throws; an already captured raw buffer remains useful. | ECMAScript buffer identity is the useful analogy; Rust's lifetime and unsafe-pointer rules are different. | One acquisition check, no per-buffer owner registry or added native IC guards. | Preserves source checks and explicit independent-storage access without reviving the original view. | **Choose independently of effort.** |
 
 Sources: [Rust slice splitting](https://doc.rust-lang.org/std/primitive.slice.html#method.split_at) and [ECMAScript TypedArray subarray](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-%typedarray%.prototype.subarray). Neither supplies this proposal's complete runtime liveness policy; the allocation/extent separation above is the selected proposal rule.
+
+## Observing a derived view
+
+A live derived read depends on the original allocation generation as well as the selected slot. An [exact history](reactivity.md#exact-history) belongs to the owner. Forward a valid write once. A reserve-only relocation ends dependent borrows without manufacturing a content edit. A fresh view may select current storage. A saved before-image has no right to rebind a dead reference.
