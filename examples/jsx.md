@@ -1,95 +1,55 @@
 # Reactive Views
 
-Markup and control flow written as a captured region, compiled by a replacement decorator into calls on a reactive runtime before the program is checked. The engine knows nothing about JSX: the macro reads its own syntax and delegates only the ranges that are ECMAScript.
+A keyed row can move, get a replacement object and keep keyboard focus. Its event must use the current record. A constant template holds the shape of the row. Each mounted instance owns its inputs, active branches, event handles and layout state.
 
 ```js
 import jsx from "./jsx.js" with { preprocessor: "true" };
+import { effect, view } from "std:reactivity";
 
-const Inventory = ({ items, character, showEmpty }) => @jsx {
-  const visible = items.filter((i) => i.qty > 0);
-  <panel layout="stack">
-    @match all (character) {
-      when 1: { <status-dot color="red" />; }
-      when 2: { <status-dot color="amber" />; }
-    };
-    <inventory-grid columns="8">
-      @for (const item of visible) @key(item.id) {
-        match (item.kind) {
-          when "weapon": <item-slot icon={item.icon} count={item.qty} />;
-          when _: <item-slot icon={item.icon} />;
-        };
-      }
-      @if (showEmpty) { <item-slot empty />; } else { <label text="hidden" />; }
-    </inventory-grid>
+const List = () => @jsx {
+  <panel>
+    @for (const job of jobs) @key(job.id) {
+      const id = job.id;
+      <button text={job.title} click={() => finish(id)} />;
+    }
   </panel>;
 };
+const panel = mountPanel(List, effect, view);
 ```
 
-`<` cannot begin an expression, so a program containing markup does not parse at all - which is why a [captured region](../decoratorreplacement.md) is what admits it, rather than a global grammar change. Outside a region nothing moves: `a < b` is a comparison and a type argument list is a type argument list.
-
-The whole of the mode is one extra production. `jsx` is ECMAScript with a JSX element admitted where a |PrimaryExpression| is expected - which is to say, exactly where a |RegularExpressionLiteral| may begin - so a region is an ordinary Block parsed with that production enabled. No second parser, and no scanner: the tokens come from the parse like every other token, so a template literal in a prop is one token rather than a backtick and an identifier that exists in no source.
-
-Features exercised:
-
-- A captured region, so markup is read inside one and nowhere else. The macro declares ```capture``` and scans the text itself - tags, attributes, children, the sigil - so a VARIANT of this syntax is a different macro rather than a different engine.
-- Statements and markup in one region, because a region is a Block: a view may compute before it builds, and its value is the last expression.
-- ```constant { }``` for each static subtree, so a template is built once per SITE for the life of the realm rather than once per render.
-- Block decorators - ```@key(item.id)```, ```@persist``` - carrying the metadata a tag would have carried as attributes, in a position where the loop binding is already in scope.
-- [`match` and `match all`](../patternmatching.md) as the view's dispatch, bringing range patterns, guards and exhaustiveness where a predicate list had none.
-- [Ranges](../ranges.md) as iterables, so `for (const i of used..<capacity)` needs no start and end props.
-- ```gensym``` for the frames the macro introduces, so a range variable cannot collide with one.
+A write through an old alias of `jobs` is visible. A setup-time `const title = job.title` keeps its scalar. The same distinction applies to an eager `jobs.filter(keep)`. Use `view(jobs).filter(keep)` to retain a query over this array, or read the array binding inside an evaluator to follow its replacement.
 
 ## Running It
 
-The engine loads the preprocessor module itself. `sec-preprocessor-modules` says it is fetched and evaluated before the importing module is parsed, so it arrives through the ordinary module loader and its exports are the macros - the host needs no registry and no hook of its own.
+Save the first code fence under [The Macro](#the-macro) as `jsx.js` and run [The Demo](#the-demo) as a module with the runtime types extension. Load [layout.js](reactivity/layout.js) as a classic script in the same realm first. This supplies the helpers emitted by the macro. The example fixtures use the same helpers. Import the preprocessor in every compilation unit that contains `@jsx`. An import in the caller or a later dynamic import arrives too late.
 
-1. **Create a devtools snippet named `jsx.js`** containing the macro below. It is a module, and `export default function jsx` is what the import binds - `sec-static-semantics-replacementdecoratornames` reads a default import's binding as well as a named one, and a preprocessor module providing a single macro is what a default export is for.
-2. **Create a second snippet** containing the demo below, and run it. It prints the tree, checks that two renders share their templates, and changes a signal to show the controllers re-evaluating.
-
-The import and the code using the macro must be in the SAME compilation unit. Expansion collects macro names from the parsed body's own imports and runs before evaluation, so a macro imported by one snippet cannot expand a decoration in another - and a dynamic `import()` cannot feed the expander at all, resolving as it does during evaluation, after expansion is over.
-
-A region cannot be a bare SCRIPT: the mode is declared by an import attribute and only a module may carry one. Without it `<inventory-grid columns="8">` lexes as ECMAScript and `grid columns` is two adjacent identifiers, which is the error a paste produces. Run the demo as a module and the import does its work.
+The module loader evaluates the preprocessor before compiling the importing body. The captured text belongs to this scanner. It delegates expression and statement ranges to `stream.parse`. Expansion is checked in the consumer's lexical environment. No tag grammar, event name or layout policy enters the ECMAScript parser.
 
 ## Four Rules
 
-Each was established by running the macro rather than by designing it.
-
-**A construct between tags takes the `@` sigil; inside a block it does not.** Between tags a bare `if (` could be child text, and the parser would have to guess - so it is marked, which is where Angular 17 arrived with the same spelling. Inside a block there is no text to be ambiguous with, so `for (const s of xs) { if (c) { ... } }` needs no sigils.
-
-**A `match` needs a trailing `;`.** It is an expression statement where `if` and `for` are statements, so without a terminator the parser reads on into the next tag and lexes its `/` as a regular expression.
-
-**A decoration goes on the BLOCK.** `for (const slot of slots) @key(slot.id) { ... }` - the decorated position is the loop body, so the binding is in scope where the key is written and no lambda is needed. `@persist` lands per branch and per arm, which is finer than a tag's single flag.
-
-**A macro cannot emit a call to its own name.** The runtime dispatch here is `jsxCreate`, not `jsx`, and the name is forced rather than chosen. `import { jsx } from "./jsx.js" with { preprocessor: "true" }` is an ordinary import that happens to carry an attribute: it binds `jsx` in module scope, that binding is the macro function, and [`sec-replacement-decorators`](../decoratorreplacement.md) makes it a Syntax Error for anything else in the module to bind the same name. So `jsx` inside this module is the macro, at run time as much as at parse time - emitting `jsx("matchAll", ...)` calls the MACRO with a string, and publishing a runtime `jsx` on `globalThis` does not help, the import binding shadowing the global like any other. React's automatic runtime imports its dispatch as `_jsx` for the same reason, and arrives at the same shape from the other direction.
+1. A site builds static metadata once with `constant { }`. Keep the template private and treat it as immutable. No instance writes into its constants, child descriptions or slot tables.
+2. Capture a dynamic expression as a zero-argument function. A tagged input distinguishes an evaluator from a function-valued result. Evaluating `() => finish` obtains a function. Only an event calls it.
+3. The controller selects a source or arm. Evaluate the current key in row scope. Construct only the selected bodies. An inactive `@persist` arm retains local widget identity with its handlers suspended. Returning to the arm creates fresh event authority.
+4. Check the complete candidate before exposing a child. Identity is local to an owner, parent, compatible site and key. Refresh props and handlers even when text compares equal. A saved command must also check current permission and identity immediately before committing, including after an await.
 
 ## What It Compiles To
 
-The view at the top becomes, in outline:
+Here is a hand expansion of a single button in a row factory. The macro also emits the slot targets and kinds for the host.
 
 ```js
-do {
-  const visible = items.filter((i) => i.qty > 0);
-  jsxTemplate(constant {
-    const $e1 = { type: "panel", constants: { layout: "stack" }, children: [], attrSlots: [] };
-    $e1.children.push({ slotIndex: 0 });
-    const $e5 = { type: "inventory-grid", constants: { columns: "8" }, children: [], attrSlots: [] };
-    $e5.children.push({ slotIndex: 1 });
-    $e1.children.push($e5);
-    ({ id: 0, root: $e1, slotCount: 4, slotKinds: [...], slotTargets: [$e1, $e5, ...] });
-  },
-  jsxCreate("matchAll", { on: character, children: [[...]] }),
-  jsxCreate("for", { items: visible, key: (item) => item.id, children: [(item) => ...] }),
-  ...);
-}
+const renderRow = job => {
+  const id = job.id;
+  return jsxTemplate(constant {
+    const root = { type: "button", constants: {}, attrSlots: [0, 1], children: [] };
+    ({ id: 0, root, slotCount: 2, slotKinds: ["attr", "attr"], slotTargets: [root, root] });
+  }, jsxAttr("text", () => job.title), jsxAttr("click", () => () => finish(id)));
+};
+const loop = jsxCreate("for", {
+  items: () => jobs, key: job => job.id, children: [renderRow]
+});
 ```
 
-Three things in that output are the design rather than an accident.
-
-**The static skeleton survives.** `<inventory-grid>` is inlined into the panel's template as a nested element, while each `@for`, `@match` and `@if` becomes a `slotIndex`. A control-flow child is a slot exactly as an interpolation is, because the element's SHAPE is still fixed and what varies is one child. Treating it as non-static instead would collapse the panel into a call and take the template of every static ancestor with it.
-
-**The plan is a `constant { }` and not a literal**, because `slotTargets` holds references to the same elements that appear in `root.children` - which no object literal can express, and which is why `constant { }` takes a block.
-
-**The dynamics stay at the call site.** `visible` closes over `items`, and `(item) => item.id` closes over the loop binding; a `constant { }` block must read nothing from outside itself, so the macro hoists the shape and leaves the bindings. That split is what makes the hoist legal.
+An expression child becomes `jsxEscape(() => expression)`. A component receives evaluated input values. An `if` has a `when` evaluator and branch factories. A `match` has an `on` evaluator and ordered predicate/factory pairs. A `for` has a source evaluator, an optional key function and a factory. The ordinary iteration observes the reached sequence, with no reference-loop pin. Repeated keys in one loop invalidate the candidate. Separate loop owners can use the same key independently.
 
 ## The Macro
 
@@ -513,7 +473,7 @@ class Out {
       case 'el': return this.element(node);
       case 'frag': return this.array(node.children.map((c) => this.emit(c)));
       case 'text': return [this.str(node.value)];
-      case 'expr': return this.parse(node.range);
+      case 'expr': return this.call('jsxEscape', [this.arrow([], this.parse(node.range))]);
       case 'js': return this.parse(node, 'statements');
       case 'if': return this.ifCall(node);
       case 'for': return this.forCall(node);
@@ -538,7 +498,7 @@ class Out {
       for (const prop of el.props) {
         if (prop.literal !== undefined) { constants.push([prop.name, [this.k('string', prop.literal)]]); } else if (prop.boolean) { constants.push([prop.name, [this.id('true')]]); } else {
           const idx = dynamics.length;
-          dynamics.push(this.call('jsxAttr', [[this.str(prop.name)], this.parse(prop.expr)]));
+          dynamics.push(this.call('jsxAttr', [[this.str(prop.name)], this.arrow([], this.parse(prop.expr))]));
           slotKinds.push('attr');
           slotTargets.push(name);
           attrSlots.push(idx);
@@ -583,7 +543,7 @@ class Out {
   createElement(node) {
     const entries = [];
     for (const prop of node.props) {
-      if (prop.literal !== undefined) { entries.push([prop.name, [this.k('string', prop.literal)]]); } else if (prop.boolean) { entries.push([prop.name, [this.id('true')]]); } else { entries.push([prop.name, this.parse(prop.expr)]); }
+      if (prop.literal !== undefined) { entries.push([prop.name, [this.k('string', prop.literal)]]); } else if (prop.boolean) { entries.push([prop.name, [this.id('true')]]); } else { entries.push([prop.name, this.call('jsxAttr', [[this.str(prop.name)], this.arrow([], this.parse(prop.expr))])]); }
     }
     if (node.children.length > 0) {
       entries.push(['children', this.array(node.children.filter((c) => !(c.k === 'text' && c.value.trim() === '')).map((c) => this.emit(c)))]);
@@ -592,19 +552,12 @@ class Out {
     return this.call('jsxCreate', [tag, this.object(entries)]);
   }
 
-  childrenValue(nodes) {
-    const values = nodes.map((n) => this.emit(n));
-    if (values.length === 0) { return [this.id('undefined')]; }
-    if (values.length === 1) { return values[0]; }
-    return this.array(values);
-  }
-
   ifCall(node) {
     const entries = [['when', this.arrow([], this.parse(node.cond))]];
-    const branches = [this.arrow([], this.childrenValue(node.body))];
-    if (node.alt) { branches.push(this.arrow([], this.childrenValue(node.alt))); }
+    const branches = [this.arrow([], this.emitRegion(node.body))];
+    if (node.alt) { branches.push(this.arrow([], this.emitRegion(node.alt))); }
     entries.push(['children', this.array(branches)]);
-    if (node.deco.persist) { entries.push(['persist', [this.id('true')]]); }
+    entries.push(['persist', this.array([node.deco, node.altDeco].map(d => [this.id(d.persist ? 'true' : 'false')]))]);
     return this.call('jsxCreate', [[this.str('if')], this.object(entries)]);
   }
 
@@ -615,11 +568,11 @@ class Out {
     if (!of) { throw new SyntaxError('a `for` in a jsx region is a `for...of`'); }
     const binding = head.slice(0, of.index).replace(/^\s*(const|let|var)\s+/, '').trim();
     const iterable = { from: node.head.from + of.index + 2, to: node.head.to };
-    const entries = [['items', this.parse(iterable)]];
+    const entries = [['items', this.arrow([], this.parse(iterable))]];
     if (node.deco.key) {
       entries.push(['key', [this.g('(', [this.id(binding)]), this.p('=>'), this.g('(', this.parse(node.deco.key))]]);
     }
-    entries.push(['children', this.array([[this.g('(', [this.id(binding)]), this.p('=>'), this.g('(', this.childrenValue(node.body))]])]);
+    entries.push(['children', this.array([[this.g('(', [this.id(binding)]), this.p('=>'), this.g('(', this.emitRegion(node.body))]])]);
     if (node.deco.persist) { entries.push(['persist', [this.id('true')]]); }
     return this.call('jsxCreate', [[this.str('for')], this.object(entries)]);
   }
@@ -627,7 +580,7 @@ class Out {
   matchCall(node) {
     const subject = this.gensym('s');
     const arms = node.arms.map((arm) => {
-      const factory = this.arrow([], this.childrenValue(arm.body));
+      const factory = this.arrow([], this.emitRegion(arm.body));
       if (arm.pattern === null) { return this.array([factory]); }
       // `when _:` is the wildcard, not a reference to a binding called `_`.
       // Emitting it as one produced `"_" is not defined` at RUN time - the arm
@@ -642,7 +595,8 @@ class Out {
       ]);
     });
     const entries = [
-      ['on', this.parse(node.subject)],
+      ['on', this.arrow([], this.parse(node.subject))],
+      ['persist', this.array(node.arms.map(arm => [this.id(arm.deco.persist ? 'true' : 'false')]))],
       ['children', this.array([this.array(arms)])],
     ];
     return this.call('jsxCreate', [[this.str(node.all ? 'matchAll' : 'match')], this.object(entries)]);
@@ -667,398 +621,75 @@ class Out {
 
 ## The Demo
 
-The second snippet, run as a MODULE. Runtime, the view as written, and a driver. The `@jsx { }` region is the real thing - the macro compiles it at parse time, which is what the static import above makes possible.
+This example uses the same plan for two inventories. The first two checks verify that both render calls share a template and that its constants contain no row state. The remaining checks read the live filter and then exercise a current event. The two effects are returned to the caller for independent disposal.
 
 ```js
-// =============================================================================
-// A COMPLETE, RUNNABLE EXAMPLE - the real `@jsx { }` source, not its expansion.
-//
-// Run the `jsx.js` snippet first, then this one as a MODULE.
-//
-// The import declares no grammar, and there is none to declare: the engine
-// provides no lexical modes. Being a preprocessor decoration is what makes
-// `@jsx { ... }` a region, and being a REPLACEMENT DECORATOR is what makes its
-// text the macro's to read: `jsx.js` scans the region itself and hands the
-// ranges that ARE ECMAScript back through `stream.parse`.
-//
-// The import must be STATIC, which is why this file is a module: the
-// preprocessor import is found by a textual prescan before parsing, and a script
-// has no way to write one. The engine loads the module named there through the
-// ordinary loader and reads the macro out of its exports, so the specifier is
-// whatever your devtools calls the jsx.js snippet and nothing else is needed.
-// =============================================================================
-
 import jsx from "./jsx.js" with { preprocessor: "true" };
+import { memo, effect, view } from "std:reactivity";
 
-// -----------------------------------------------------------------------------
-// 1. SIGNALS
-// -----------------------------------------------------------------------------
+const stock = [{ id: "a", name: "red", count: 1 }, { id: "b", name: "amber", count: 0 }];
+const available = view(stock).filter(item => item.count > 0);
+@memo const title = String(available.length) + " available";
 
-const SIGNAL = Symbol.for('SIGNAL');
-const SUBSCRIBERS = Symbol.for('SUBSCRIBERS');
-
-function createSignal(initial) {
-  let value = initial;
-  const subscribers = new Set();
-  const signal = () => value;
-  signal[SIGNAL] = true;
-  signal[SUBSCRIBERS] = subscribers;
-  signal.set = (next) => {
-    if (next === value) { return; }
-    value = next;
-    for (const fn of [...subscribers]) { fn(); }
-  };
-  return signal;
+function sell(id) {
+  const current = available.snapshot().find(item => item.id === id);
+  if (!current) return false;
+  current.count--;
+  return true;
 }
 
-const isSignal = (v) => typeof v === 'function' && v[SIGNAL] === true;
-// A signal and a thunk read the same way, which is why a condition may be
-// either: `readSignal` is a call.
-const readSignal = (s) => (typeof s === 'function' ? s() : s);
-function watchSignal(s, onChange) {
-  if (!isSignal(s)) { return () => {}; }
-  s[SUBSCRIBERS].add(onChange);
-  return () => s[SUBSCRIBERS].delete(onChange);
-}
-
-// -----------------------------------------------------------------------------
-// 2. THE ELEMENT TREE
-// -----------------------------------------------------------------------------
-
-let nodeSeq = 0;
-function createLayoutElement(type, props) {
-  const el = {
-    id: (nodeSeq += 1), type, props: {}, children: [], bindings: [],
-  };
-  for (const key of Object.keys(props || {})) {
-    const value = props[key];
-    if (key === 'children') { continue; }
-    if (isSignal(value)) {
-      // FORWARDED, not thunked: the partition is `isSignal(value)`, so wrapping
-      // a prop would defeat the test and drop it.
-      el.bindings.push([key, value]);
-      el.props[key] = readSignal(value);
-      watchSignal(value, () => { el.props[key] = readSignal(value); });
-    } else {
-      el.props[key] = value;
+const Inventory = () => @jsx {
+  <panel role="inventory">
+    <label text={title} />
+    @for (const item of available) @key(item.id) {
+      const id = item.id;
+      <button text={item.name} click={() => sell(id)} />;
     }
-  }
-  for (const child of [].concat(props && props.children ? props.children : [])) {
-    appendChild(el, child);
-  }
-  return el;
-}
-
-function appendChild(parent, child) {
-  if (child === undefined || child === null || child === false) { return; }
-  if (Array.isArray(child)) {
-    for (const c of child) { appendChild(parent, c); }
-    return;
-  }
-  // Whitespace between tags reaches the template as a text child. The parser
-  // keeps every run because which whitespace matters is the CONSUMER's rule -
-  // and this consumer drops runs that are only spaces between elements, which is
-  // JSX's own rule.
-  if (typeof child === 'string' && child.trim() === '') { return; }
-  parent.children.push(child);
-}
-
-// -----------------------------------------------------------------------------
-// 3. THE JSX RUNTIME
-// -----------------------------------------------------------------------------
-
-const jsxAttr = (name, value) => ({ __attr: true, name, value });
-const jsxEscape = (v) => v;
-
-/** Walk a ParsedTemplate, filling its slots from the dynamics. */
-function jsxTemplate(template, ...dynamics) {
-  const build = (node) => {
-    const props = { ...node.constants };
-    for (const slotIndex of node.attrSlots || []) {
-      const a = dynamics[slotIndex];
-      if (a && a.__attr) { props[a.name] = a.value; }
-    }
-    const el = createLayoutElement(node.type, props);
-    for (const child of node.children || []) {
-      if (child && child.slotIndex !== undefined) {
-        appendChild(el, dynamics[child.slotIndex]);
-      } else {
-        appendChild(el, build(child));
-      }
-    }
-    return el;
-  };
-  return build(template.root);
-}
-
-/** The dispatch a control-flow construct compiles to. */
-function jsxCreate(type, props) {
-  switch (type) {
-    case 'if': return createIf(props);
-    case 'for': return createFor(props);
-    case 'forRange': return createForRange(props);
-    case 'match': return createMatch(props, false);
-    case 'matchAll': return createMatch(props, true);
-    default:
-      return typeof type === 'function'
-        ? type(props)
-        : createLayoutElement(type, props);
-  }
-}
-
-/** A wrapper whose children a controller replaces as its inputs change. */
-function controller(kind, rebuild, watched) {
-  const el = createLayoutElement(kind, {});
-  el.rebuild = () => { el.children = []; rebuild(el); };
-  el.rebuild();
-  for (const w of watched) { watchSignal(w, () => el.rebuild()); }
-  return el;
-}
-
-function createIf(props) {
-  // Branches are FACTORIES, called when the condition changes - which is what a
-  // macro lifting `if (c) { ... }` produces, so no controller change was needed.
-  const branches = [].concat(props.children || []);
-  return controller('if', (el) => {
-    const taken = readSignal(props.when) ? branches[0] : branches[1];
-    if (taken) { appendChild(el, taken()); }
-  }, [props.when]);
-}
-
-function createFor(props) {
-  const body = [].concat(props.children || [])[0];
-  const keyOf = props.key || ((item) => item.id);
-  return controller('for', (el) => {
-    for (const item of readSignal(props.items) || []) {
-      const child = body(item);
-      if (child) { child.key = keyOf(item); }
-      appendChild(el, child);
-    }
-  }, [props.items]);
-}
-
-function createForRange(props) {
-  const body = [].concat(props.children || [])[0];
-  return controller('forRange', (el) => {
-    const start = readSignal(props.start);
-    const end = readSignal(props.end) + (props.inclusive ? 1 : 0);
-    for (let i = start; i < end; i += 1) { appendChild(el, body(i)); }
-  }, [props.start, props.end]);
-}
-
-function createMatch(props, all) {
-  const arms = [].concat(props.children || [])[0] || [];
-  return controller(all ? 'matchAll' : 'match', (el) => {
-    const subject = readSignal(props.on);
-    for (const arm of arms) {
-      const [test, factory] = arm.length === 1 ? [() => true, arm[0]] : arm;
-      if (test(subject)) {
-        appendChild(el, factory());
-        // First-match, unless collecting - which is the whole difference.
-        if (!all) { return; }
-      }
-    }
-  }, [props.on]);
-}
-
-// The macro emits bare `jsxCreate(...)`, `jsxTemplate(...)`, `jsxAttr(...)` and
-// `jsxEscape(...)` calls, and each is a module-scope declaration above - so the
-// emitted code resolves them the way it resolves any other name in the module,
-// and nothing has to be published anywhere for it to work.
-//
-// The dispatch is NOT called `jsx`. It cannot be: see the fourth rule.
-
-// =============================================================================
-// 4. THE VIEW - the real thing, compiled by the macro at parse time
-// =============================================================================
-
-const Inventory = ({
-  items, character, capacity, showEmpty,
-}) => @jsx {
-  // Ordinary JavaScript: a region is a Block, so a view may compute before it
-  // builds, and the region's value is the last expression.
-  const visible = items.filter((i) => i.qty > 0);
-  const used = visible.length;
-
-  <panel layout="stack">
-    @match all (character) {
-      when 1: { <status-dot color="red" />; }
-      when 2: { <status-dot color="amber" />; }
-    };
-    <inventory-grid columns="8">
-      @for (const item of visible) @key(item.id) {
-        match (item.kind) {
-          when "weapon": <item-slot icon={item.icon} count={item.qty} />;
-          when _: <item-slot icon={item.icon} />;
-        };
-      }
-      @if (showEmpty) { <item-slot empty />; } else { <label text="hidden" />; }
-    </inventory-grid>
-    @match (used) {
-      when 0: <label text="Empty" />;
-      when _: <label text={used} />;
-    };
   </panel>;
 };
 
-// Three rules the view above follows, each established by running the macro:
-//
-//   - a construct BETWEEN TAGS takes the `@` sigil, because child text is
-//     possible there and a bare `if (` could be either. Inside a block there is
-//     no text to be ambiguous with, so the `match` in the loop body has none.
-//   - a `match` needs a trailing `;`, being an expression statement where `if`
-//     and `for` are statements.
-//   - `@key(item.id)` names the loop binding directly: the decorated position is
-//     the loop BODY, so the binding is already in scope where the key is written.
+const left = Inventory(), right = Inventory();
+console.log("shared", left.template === right.template);
+console.log("static", left.template.root.constants.role === "inventory");
+console.log("initial", title === "1 available");
+const frame = () => panelFrame(Inventory, view).root.children[1].children[0].children[0];
+const initial = frame();
+console.log("first", initial.props.text);
+stock[1].count++;
+initial.props.click();
+console.log("next", frame().props.text);
 
-// =============================================================================
-// 5. RUN IT
-// =============================================================================
-
-function render(el, depth = 0) {
-  const pad = '  '.repeat(depth);
-  const attrs = Object.keys(el.props)
-    .map((k) => ` ${k}=${JSON.stringify(el.props[k])}`).join('');
-  const key = el.key === undefined ? '' : ` (key ${el.key})`;
-  const lines = [`${pad}<${el.type}${attrs}>${key}`];
-  for (const child of el.children) {
-    lines.push(typeof child === 'string' ? `${pad}  ${JSON.stringify(child)}` : render(child, depth + 1));
-  }
-  return lines.join('\n');
-}
-
-const character = createSignal(1);
-const items = [
-  { id: 'a', kind: 'weapon', icon: 'sword', qty: 1 },
-  { id: 'b', kind: 'potion', icon: 'flask', qty: 3 },
-  { id: 'c', kind: 'armor', icon: 'shield', qty: 0 },
-];
-
-const tree = Inventory({
-  items, character, capacity: 8, showEmpty: true,
-});
-
-console.log('--- initial tree ---');
-console.log(render(tree));
-
-// Each static subtree is a `constant { }`, allocated once per SITE for the life
-// of the realm - so repeated calls build trees over the same templates.
-const a = Inventory({ items, character, capacity: 8, showEmpty: true });
-const b = Inventory({ items, character, capacity: 8, showEmpty: true });
-console.log('');
-console.log('--- checks ---');
-console.log('two renders, same shape :', render(a) === render(b));
-console.log('weapon slot has count   :', render(a).indexOf('count=1') >= 0);
-console.log('zero-qty item filtered  :', render(a).indexOf('shield') === -1);
-
-// A signal drives the controllers: changing it rebuilds only what reads it.
-console.log('');
-console.log('--- character 1 -> 2, matchAll re-evaluates ---');
-console.log('before:', render(tree).indexOf('"red"') >= 0 ? 'red' : 'none');
-character.set(2);
-console.log('after :', render(tree).indexOf('"amber"') >= 0 ? 'amber' : 'none');
+export const first = mountPanel(Inventory, effect, view);
+export const second = mountPanel(Inventory, effect, view);
 ```
 
-Verified end to end: the module compiles - which is what runs the macro over the real `@jsx { }` source - and its expansion executes to the tree below, including the signal change that makes the `matchAll` controller re-evaluate. Running it prints:
-
-```
-<panel layout="stack">
-  <matchAll>
-    <status-dot color="red">
-  <inventory-grid columns="8">
-    <for>
-      <match> (key a)
-        <item-slot icon="sword" count=1>
-      <match> (key b)
-        <item-slot icon="flask">
-    <if>
-      <item-slot empty=true>
-  <match>
-    <label text=2>
-
-two renders, same shape : true
-weapon slot has count   : true
-zero-qty item filtered  : true
-
-character 1 -> 2, matchAll re-evaluates
-before: red
-after : amber
-```
+The log values are `true`, `true`, `true`, `"red"` and `"amber"`. After the first delivery each panel has its own Amber button. Call `first.close()` and `second.close()` to release both.
 
 ## Further Examples
 
-Each compiles with the same macro.
+The [todo list](reactivity/src/todo.rt.js) reads the replaceable `tasks` binding in the loop evaluator. Its count uses an eager filter inside a memo. An old array can still be edited after replacement without altering this panel.
 
-**A counter**, showing that a signal prop is forwarded rather than thunked - the runtime partitions props by testing whether the value IS a signal, so wrapping one would defeat the test:
+The [dispatch board](reactivity/src/dispatch.rt.js) checks IDs across the whole source before filtering. Priority order comes from an indexed lookup. A saved B handler resolves the current B by ID. Replacing B therefore targets the new job. For reusable IDs that denote different entities, carry an incarnation in the command and the control's `incarnation` input. For an operation on just one occurrence, additionally compare a placement token and supply `placement`. Retire either event when its token changes. Keep the event-time check even if the next frame has yet to arrive.
 
-```js
-const Counter = ({ count }) => @jsx {
-  <panel layout="row">
-    <label text={count} />
-    <button text="+" click={() => count.set(count() + 1)} />
-  </panel>;
-};
-```
-
-**A keyed list with a fallback**, where `@key` is often omissible because a value type's identity is its fields and the runtime can compare with `==`:
+The [picker](reactivity/src/picker.rt.js) shows both promotion and repeated options. Repeated mode gives each section a keyed loop. `recent/author` and `catalog/author` are different native values for the same selected entity. The first visible occurrence represents it. A hidden selection has the empty native value. A command naming an absent or unauthorized placement has no effect.
 
 ```js
-const Rows = ({ rows }) => @jsx {
-  <table>
-    @for (const row of rows) @key(row.id) { <tr label={row.label} />; }
-    @if (rows.length === 0) { <empty-state text="Nothing here" />; }
-  </table>;
-};
-```
-
-**A state machine**, where `match` brings exhaustiveness a predicate list cannot have - a state the view forgets is a compile-time error rather than a blank region:
-
-```js
-const Status = ({ state }) => @jsx {
+const Details = () => @jsx {
   <panel>
+    @if (expanded) @persist { <input value={draft} change={edit} />; }
     @match (state) {
-      when "idle": <label text="Waiting" />;
-      when "loading": @persist { <spinner size="md" />; }
-      when "error": <label text="Failed" />;
-      when _: <label text="Unknown" />;
+      when "loading": @persist { <spinner />; }
+      when "error": <label text={message} />;
+      when _: <label text="Ready" />;
     };
   </panel>;
-};
-```
-
-**A range**, which replaces a start and an end prop with one expression that re-reads as its endpoints change:
-
-```js
-const Ruler = ({ from, to }) => @jsx {
-  <axis>
-    @for (const tick of from..<to) @key(tick) { <tick-mark at={tick} />; }
-  </axis>;
-};
-```
-
-**Nested control flow**, which is where a captured region fails and a parsed one does not - the inner `if` needs no sigil, being inside a block:
-
-```js
-const Grid = ({ slots }) => @jsx {
-  <inventory-grid columns="8">
-    @for (const slot of slots) @key(slot.id) @persist {
-      if (slot.item) {
-        <item-slot icon={slot.item.icon} count={slot.item.count} />;
-      } else {
-        <item-slot empty />;
-      }
-    }
-  </inventory-grid>;
 };
 ```
 
 ## Coverage Notes
 
-- **The mode is what admits the syntax - resolved.** Markup parses inside a region and nowhere else, so `a < b` keeps its meaning and no existing program changes. This is narrower than a global grammar and narrower than a file extension, which is what TypeScript resorts to.
-- **A region is a Block - resolved.** Declarations, expressions and markup share one region, and its value is the last expression. That is the ```do``` expression's completion semantics, which the region already carries.
-- **Control flow between tags - resolved by a sigil.** `@if`, `@for` and `@match` are marked because child text is possible there; at statement level they are not, because it is not.
-- **Per-site templates - resolved by ```constant { }```.** Each static subtree is allocated once for the life of the realm, keyed on the Parse Node, so a template inside a loop body's lambda is hoisted once however many times the lambda runs - and a component built inside a factory shares it across calls, which a hoisted `const` could not.
-- **What the caching does not do.** The runtime re-walks the template on every render and memoises nothing against its identity. What ```constant { }``` removes is the allocation and the string round-trip a syntactic transform needed, not the walk. The template's identity is now a stable key to memoise against, which it was not before.
-- **Narrowing does not survive the lift - open.** `match (user) { when let u: ... }` narrows at the source, but the macro rewrites the arms into thunks and the checker then sees calls, so the binding is typed by the runtime's signature rather than by the pattern. Typing the runtime generically covers literal and type patterns, which is most of what a view dispatches on; a destructuring pattern with bindings stays opaque. Closing it properly wants a construct that yields its arms rather than evaluating one, which is reification, and belongs with the same question in the [query example](linq.md).
-- **Four of this macro's bugs were found by RUNNING it, not by compiling it.** A `//` comment in a region was swallowed into a statement run and delegated mid-comment; a bare `match` inside a `@for` body was handed to the engine, whose arms hold markup it does not parse; `when _:` emitted `_` as a reference and failed at run time with `"_" is not defined`; and the macro scanned `String(stream)` while `parse` indexes the source, which is a silent misdelegation rather than an error. Compiling a view exercises none of them.
-- **Whitespace between tags reaches the macro - deliberately.** Every run is kept, including runs that are only spaces, because which whitespace is significant is the consumer's rule and not the parser's. The macro drops whitespace-only runs between elements, which is JSX's own convention; a different consumer may not.
+The reference host stages one synchronous frame per mounted owner. It reads the condition separately from the selected factory, validates keys before entering row bodies and refreshes every reached slot. A controller and its selected body share the frame's subscription lifetime. Unselected bodies collect nothing. The host deliberately redraws the active subtree on a relevant change. An optimized host can split the readers while preserving the same publication boundary. A failed frame clears affected controls and reports only to the mount's error callback. The next successful frame reopens with fresh handlers. No journal or graph recorder is involved.
+
+The scanner handles a simple loop binding, statements before markup, and equality, wildcard and default match arms. It delegates ordinary expressions. It does not implement destructuring heads, exhaustive pattern analysis or arbitrary statement interleaving. Template constants are internal metadata. Component props, including data functions, are evaluated by instance. `@persist` here is for branches. Removed rows lose event authority.
+
+The engine compares a hand expansion with real preprocessor output. The [shared control trace](reactivity/render-trace.js) also drives a native layout check. Run `python3 examples/reactivity/render-check.py` with Node and PyQt5 installed. It paints offscreen text fields and a combo box, probes actual selection and Tab focus, and counts connected signals. Its input is the frame sequence from [the same reconciler](reactivity/layout.js) under manual scheduling. For a manual DOM check open [rendered.html](reactivity/rendered.html), press Enter five times and inspect the trace. Listener counts should be `3, 3, 3, 3, 3, 0`. These hosts exercise layout independently of the engine's job queue.

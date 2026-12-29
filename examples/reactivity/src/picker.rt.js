@@ -21,13 +21,14 @@ const pins: [].<string> = ["opener"];
 const history: [].<string> = ["reviewer", "opener", "editor", "reviewer", "owner"];
 let query: string = "";
 let selected: string | null = null;
-@memo const pinnedIds = new Set.<string>(pins);
+@memo const pinnedIds = view(pins).indexBy(id => id);
 
-const eligible = view(catalog).filter(r =>
+const catalogById = view(catalog).indexBy(r => r.id);
+const eligible = catalogById.filter(r =>
   r.allowed && r.label.toLowerCase().includes(query.trim().toLowerCase())
-);
-const defaults = view(pins).lookupBy(eligible, id => id, r => r.id);
-const resolved = view(history).lookupBy(eligible, id => id, r => r.id);
+).indexBy(r => r.id);
+const defaults = view(pins).lookupBy(eligible, id => id);
+const resolved = view(history).lookupBy(eligible, id => id);
 const ordered = eligible.sortBy(r => r.label);
 
 const recent = resolved.filter(r => !pinnedIds.has(r.id))
@@ -54,4 +55,44 @@ const Picker = () => @jsx {
       <option value={r.id} text={r.label} />;
     }
   </role-picker>;
+};
+
+// Use one native value per placement. The selected entity remains an ID.
+const sections = [
+  { name: "pinned", rows: defaults },
+  { name: "recent", rows: shortcuts },
+  { name: "catalog", rows: ordered }
+];
+function resolveOption(value: string) {
+  for (const section of sections) {
+    for (const row of section.rows) {
+      if (section.name + "/" + row.id === value) return row.id;
+    }
+  }
+  return null;
+}
+function chooseOption(value: string) {
+  const id = resolveOption(value);
+  if (id !== null) choose(id);
+}
+function selectedOption() {
+  if (selected !== null) {
+    for (const section of sections) {
+      const value = section.name + "/" + selected;
+      if (resolveOption(value) === selected) return value;
+    }
+  }
+  return "";
+}
+const RepeatedPicker = () => @jsx {
+  <select value={selectedOption()} change={chooseOption}>
+    <option disabled value="" text="Choose a role…" />
+    @for (const section of sections) @key(section.name) {
+      <optgroup label={section.name}>
+        @for (const r of section.rows) @key(r.id) {
+          <option value={section.name + "/" + r.id} text={r.label} />;
+        }
+      </optgroup>;
+    }
+  </select>;
 };

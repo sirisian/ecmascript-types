@@ -340,11 +340,121 @@ Direct and indirect `eval` preserve their usual scope rules. A call to a public 
 | Refuse every use of `eval` in a reader | A previously valid helper fails at demand | Rust has no runtime lexical eval. JavaScript already checks the caller's private environment | Simple guard, but it also rejects covered reads | Breaks existing direct and indirect binding observations | Reject. Enforce the same collection and authority checks inside eval. |
 | Follow semantic reads and actual stores | Ordinary field syntax, autocomplete and diagnostics survive | Rust getters explicitly read fields. Dynamic dependency collection is additional | Guard existing load and store paths, keep metadata outside shapes | Preserves access checks, prefix stores and exact representation | Choose. A library can control disclosure through a public binding. |
 
+## Live queries
+
+A view keeps the source you passed. The same array is still available to other code. A query describes what to read on the next demand. For a replaceable source, put construction in a memo or read the binding in a live evaluator.
+
+```js
+import { memo, effect, view } from "std:reactivity";
+let rows: [].<Job> = inbox;
+let search = "";
+let descending = false;
+let sorted = true;
+
+@memo const open = view(rows).filter(job =>
+    !job.done && job.title.toLowerCase().includes(search));
+@memo const ready = open.sortBy(job => job.rank, () => {
+    if (!sorted) return null;
+    const sign = descending ? -1 : 1;
+    return (a, b) => sign * (Number(a) - Number(b)); // ranks are bytes
+}).take(20);
+const stop = effect.scoped(() => ready.map(j => j.title).snapshot(), (titles, run) => {
+    const close = host.showTitles(titles);
+    run.defer(close);
+});
+```
+
+The order selector can read direction, locale or a choice of comparison table. An explicit comparator must be synchronous and consistent. Here the small ranks are safe to convert. For wide IDs use the default order or compare exact keys with `<` and `>`. A selected `null` restores the current input order and releases key dependencies. Changing from one active comparison to another also reorders. Equal keys always follow current input order, including after reverse. There is no write to the backing array.
+
+### Completion and checking
+
+Use the [library signatures](examples/reactivity/view-types.rt.js) for the uniform count case. Complete `view(rows).` with the read operations below plus `length`, numeric indexing, `at`, iteration and `snapshot`. Complete an indexed result with `has`. For `effect.scoped` infer the selection type first and offer `run.closed` and `run.defer` on the second setup parameter. Each row function gets one argument. Capturing a key, external binding or rejected row's property establishes a dependency at that read. A function stored as an element remains data.
+
+| Expression on a view of T | Inference and required result | Work on a fresh demand |
+| --- | --- | --- |
+| `map(f)` | `f: (row: T) => U` produces a view of U | One call per required placement. A page can be pushed before projection. |
+| `filter(f)` | `f: (row: T) => boolean` preserves T | Test candidates including those outside a later page. A negative answer can change. |
+| `window(start, width)` and `take(width)` | Preserve T. A callable start returns an exact non-negative position. | Direct slicing needs just the reached positions and bounds. |
+| `concat(...parts)` and `prepend(part)` | Arrays and views contribute a union of all element types. | Add checked segment counts. Read only reached rows from direct segments. |
+| `sortBy(key, orderSelector?)` | `key: (row: T) => K` and `orderSelector: () => ((a: K, b: K) => number) \| null`. Omit for ascending. | A global order usually needs all keys and O(n log n) comparisons. |
+| `distinctBy(key)` | First current placement per K, still T | Scan all contenders or maintain ordered groups. |
+| `indexBy(key)` and `has(k)` | A unique indexed view of T with key type K. Membership is Boolean. | Validate the whole source. A shared table can serve repeated lookups. |
+| `lookupBy(right, leftKey, rightKey)` | Each selector returns K. Emit the right type U. Omit `rightKey` only with a unique index. | Build the right index, then probe in left order. Retain misses and multiplicity. |
+
+A mixed-domain concatenation or join uses `uint64` counts if either input is typed. Other results preserve the existing count domain. Integer conversion happens after exact checks. An ordinary sequence cannot exceed the safe integer limit and a typed sequence cannot exceed the maximum `uint64`. A snapshot must fit an Array. Count overflow throws `RangeError` before publication. A virtual repeated view can be larger than a snapshot. A bounded page remains useful.
+
+```js
+const ids: [].<uint64> = [9007199254740993, 9007199254740992];
+const labels: [].<string> = ["unassigned"];
+const choices = view(ids).prepend(labels); // read uint64 | string
+const fixed = view(ids).prepend(labels.slice()); // fix prefix membership
+const names = choices.map(x => String(x)); // read string
+const copy = choices.snapshot(); // independent membership
+// choices[0] = "new";   // TypeError, no write direction
+// choices.push(1);      // no mutator
+// let ref x = choices[0]; // no location to borrow
+```
+
+A missing position is a `RangeError` through `[]` and `undefined` through `at`. Predicates must return a Boolean. A non-callable selector, a Promise result, a non-numeric or NaN comparator result, or an ambiguous default ordering fails with `TypeError`. The selector may return a comparator or `null`. Direct `null` is also accepted as a fixed disabled order. A comparator passed in the selector position is called with zero arguments. Write `() => compare` to select an existing function. Default key order requires one ordered domain. Keyed equality follows Map, including value-class field comparison, NaN and signed zero. A typed integer key keeps its exact type and payload. An index is unique even for rows a subsequent filter will reject.
+
+These signatures describe completion and the desired contextual types. Engine262 loads the declarations, checks calls through the actual callbacks and uses known return types for snapshot storage. Its synthetic module does not provide an editor service. The interface uses one optional right selector because two declarations of the same method are refused. Runtime checks still reject the two-argument form on a non-indexed right side. A ranged index must be indexed again before membership lookup. The [ordered provider contract](examples/linq.md#live-ordered-provider) describes the corresponding clause capabilities.
+
+### Two picker policies
+
+The [picker](examples/reactivity/src/picker.rt.js) validates catalog uniqueness before search and permissions. Both sections reuse the same eligible index. The pin index is a retained plan, so reading it before mount, closing both panels and editing through a saved alias still gives a fresh result on the next pull.
+
+```js
+const all = view(catalog).indexBy(r => r.id);
+const eligible = all.filter(isVisible).indexBy(r => r.id);
+const pinned = view(pins).indexBy(id => id);
+const defaults = view(pins).lookupBy(eligible, id => id);
+const matched = view(history).lookupBy(eligible, id => id);
+const alphabetic = eligible.sortBy(r => r.label);
+const recent = matched.filter(r => !pinned.has(r.id)).distinctBy(r => r.id).take(2);
+const once = defaults.concat(recent, alphabetic).distinctBy(r => r.id);
+const shortcuts = matched.distinctBy(r => r.id).take(2);
+const repeated = defaults.concat(shortcuts, alphabetic);
+```
+
+With Opener pinned and history Reviewer, Opener, Editor, Reviewer, Owner, the first two recent slots differ by policy.
+
+| Policy | Defaults | Recent | Remaining catalog in label order |
+| --- | --- | --- | --- |
+| Promote once | Opener | Reviewer, Editor | Auditor, Author, Manager, Owner |
+| Show in each section | Opener | Reviewer, Opener | Auditor, Author, Editor, Manager, Opener, Owner, Reviewer |
+
+Select Author and pin it. Promotion refills with Reviewer and Editor. Repeated mode keeps Author and Reviewer. Renaming Owner to Admin moves that catalog row first. Clearing history removes both shortcuts. Removing permission drops Reviewer everywhere. A missing ID consumes no slot and reappears on restoration. An invalid history insertion leaves the preceding selection intact. A duplicate hidden ID blocks both consumers until repair. The saved action must recheck current eligibility before committing.
+
+### Identity, failure and cost
+
+The [playlist](examples/reactivity/src/playlist.rt.js) uses `lane.concat(lane)` for two passes. The first and second appearance of the same clip have different segment identities. A prepend to `[A,B]` appears at starts 0 and 3, sequentially. In `[A,B] + [C,D]`, prepending X and replacing D gives starts 0 and 4. Each offset uses current preceding lengths. Concatenation preserves input order. It does no merge. Empty segments can grow. Overwriting a slot keeps its placement, while a remove-and-insert supplies a new one even for the same object. A joined row includes both placements.
+
+A losing duplicate's key can change, and a miss can acquire a partner. Refresh those dependencies even when the visible sequence stays equal. An ordered reader gets no delta if the ordered placements and stored results are unchanged. An effect invalidated solely through unchanged queries can keep its prior frame. Independent reads still count. A direct snapshot always allocates. If a selector fails, discard its candidate, withhold stale controls, keep the recovery inputs and retry on a relevant change. Lose coverage on a hole or incompatible descriptor and demand a fresh baseline after repair. Closing the last reader releases the live index and contenders. No derived edit enters source history.
+
+The interpreter caches callback outcomes by placement, shares unique indexes and can still rescan global input and rebuild ordering and lookup tables on refresh. It materializes global inputs within the Array limit. Its primitive-key buckets give fast common probes. A bucket of structural keys can require a linear equality scan. A production implementation can use rank trees, structural hashes and per-segment lengths while preserving these results. A bounded slice of a global order has different costs from a bounded source. No VM timing or memory improvement is assumed.
+
+### Design review
+
+| Direction | Ergonomics and wrong guesses | Prior art | Engine cost | Correctness | Other and decision |
+| --- | --- | --- | --- | --- | --- |
+| Change Array methods to return live results | Existing `map` callers would silently lose an editable copy | Rust distinguishes iterator adapters from `collect`. JS arrays already return eager results. | Additional call-site dispatch and potentially unstable return shapes | Changes existing callback timing and effects | Reject. Breaks ordinary programs. |
+| Rebuild a private copy and diff equal elements | Familiar arrays, but writes and saved aliases diverge | Rust `Vec::clone` has explicit ownership. A clone provides no live aliases. | Full extraction and extra allocation on activation | Indistinguishable duplicates cannot recover provenance | Reject. Loses the first placement on some equal edits. |
+| Read-only view, checked count and stable paths | Discoverable adapters. A wrong write fails locally. | Rust `Iterator::chain` and `filter_map` preserve order. This view is reusable and observes later edits. | One plan shape, demand-driven cursor state, additional global indexes where needed | Retains original aliases and exact placement and join semantics | Adopt. Supports bounded pages and a shared right index. |
+| UI key from position or only the row reference | Zero setup but a reorder shifts focus or replacement destroys state | Rust slice indices identify positions. They suit a sampler pad. | Cheap lookup but more remounts | Does not express stable entities across replacement | Reject as a universal rule. Keep position keys for fixed slots. |
+| Parent-local key and compatible site with current command | Explicit key, same entity keeps focus, duplicate key reports at its owner | Rust arena handles pair a slot with a generation. Keyed UI lists also scope keys to siblings. | A sibling table plus a stable listener per active event | Refresh props on every accepted change. Check incarnation and placement when needed. | Adopt. Permission checks remain at command time. |
+
+## Captured JSX and layout
+
+The [macro and demo](examples/jsx.md#the-demo) lower dynamic fields to evaluator slots. The [reference layout host](examples/reactivity/layout.js) stages a complete candidate per mount. Its keyed controls retain layout identity while handlers read current inputs. An inactive branch drops its dependencies and commands. A persistent arm can retain its widget. Separate mounts sharing a template have separate subscriptions. Closing one dispatch panel leaves the title effect and other panels live. A failed mount exposes no partial siblings. A resumed command must still check the current owner and access after suspension.
+
+The [rendered check](examples/reactivity/render-check.py) uses real offscreen widgets on the same trace as the deterministic interpreter host. Widget focus and selection are separate assertions from simulated focus. The host-only checks never open a recorder. See the [JSX coverage notes](examples/jsx.md#coverage-notes) for the scanner's scope.
+
+
 ## Fixtures
 
 [Case manifest](examples/reactivity/cases.json) · [JSX macro](examples/jsx.md#the-macro) · [Runnable demo](examples/jsx.md#the-demo)
 
-The sources are typed modules. The `typed+jsx` mode additionally requires the captured JSX preprocessor. Commands, host callbacks, clock ticks and frame controls in the manifest describe host scenarios. They are data, never dynamically evaluated. A command string is one event, with a drain at its end. For an empty command list, sample the named fields and drain once. For a variant, replay the indicated number of completed steps in a fresh instance before taking the alternate action. Zero means immediately after registration, before the first pull or drain. Two strings in one row include a drain between them. Mount precedes the first drain. Read expected fields in declaration order. A history target names the root eligible for an independent authorized recorder in that scenario. `none` requests no recording. The bindings, cart, search, autosave, feed, clock, bulk and cycle traces run with the standard bridge. The sample editor, ledger and studio also have standalone storage or host checks. Their complete applications still need later query, JSX or history features.
+The sources are typed modules. The `typed+jsx` mode additionally requires the captured JSX preprocessor. Commands, host callbacks, clock ticks and frame controls in the manifest describe host scenarios. They are data, never dynamically evaluated. A command string is one event, with a drain at its end. For an empty command list, sample the named fields and drain once. For a variant, replay the indicated number of completed steps in a fresh instance before taking the alternate action. Zero means immediately after registration, before the first pull or drain. Two strings in one row include a drain between them. Mount precedes the first drain. Read expected fields in declaration order. A history target names the root eligible for an independent authorized recorder in that scenario. `none` requests no recording. Fourteen modules now have executable coverage. The ledger combines bounded host checks on a logical ten-million-row source with rendered-input checks on a small typed account. The sampler and repeated playlist have live input checks. Their history steps, the full studio and the history editor are deferred.
 
 | Module | Checkpoints | Owner and purpose |
 | --- | ---: | --- |

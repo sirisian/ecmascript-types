@@ -630,6 +630,24 @@ Property 'surname' does not exist on type 'Person'
         ^^^^
 ```
 
+## Live ordered provider
+
+For a local reactive source, an ordered provider can target the [view library](../reactivity.md#live-queries) without changing the eager Array prototype. Treat these as capabilities of the chosen provider. The macro demo above remains an ordinary example. A provider must reject an unsupported clause at that clause or require an explicit materialization.
+
+| Clause or method | Required capability | Dependence and cost |
+| --- | --- | --- |
+| `from` | Stable source, coverage epoch, exact revision and count, bounded read, gap and close | Read the current binding inside a consumer to follow source switches. |
+| `where`, `select` | `filter`, `map` with checked synchronous row callbacks | Observe the reads of rejected rows. Push a page through a one-to-one projection where possible. |
+| Ordered prefix or page | `take`, `window` in output coordinates | Check start and width before narrowing. A full physical page can ignore distant edits. |
+| `orderby` | Stable `sortBy` with a common ordered domain or explicit comparator | Cache keys by occurrence. For several terms compare lexicographically in clause order and use input order on ties. A change can affect the entire order. |
+| Concatenation, unique results | `concat`, `prepend`, `distinctBy` | Keep a token per segment and the first current winner for each key. Hidden contenders can change membership. |
+| Unique lookup or membership | `lookupBy`, `indexBy`, `has` | Build and validate a complete right index. Preserve left multiplicity, wake misses and use exact keyed equality. |
+
+A general many-to-many join, flattening arbitrary inner sequences, remote translation, grouping and aggregation require separate capabilities. A provider cannot substitute a unique lookup for a general join. A global filter, sort or distinct result may require evaluating the entire input even when only four rows are requested. A well-indexed lookup can reuse the right table across several left sequences.
+
+Counts and local offsets are mathematical integers. A typed input selects `uint64` for a composite count. Otherwise require a safe non-negative Number. Check additions against the destination bound before committing any output. Keep an exact ID as a key even when the destination uses Number positions. Materialize only if the result fits the destination. A gap requires a fresh coherent baseline, and the last dependent releases upstream interest. An ordered query observes the backing without writing a sort or move into it.
+
+
 ## Coverage Notes
 
 - **The mode is what makes the syntax possible - resolved.** Query keywords are contextual inside a region and ordinary identifiers outside one, so `const from = 1` keeps working and no existing program changes meaning. This is stronger than a global grammar would give: `x in xs` already parses as a RelationalExpression, so a query grammar admitted everywhere would silently misread rather than reject.
@@ -637,5 +655,5 @@ Property 'surname' does not exist on type 'Person'
 - **Deferral is in the type - resolved.** ```Query.<T>``` is not ```[].<T>```. C#'s deferral is famous as a surprise because `IEnumerable<T>` and a materialized list read alike; every language that made the distinction visible - Python's brackets, Kotlin's ```asSequence```, Elixir's `Stream`, Java's terminal operations - is not reported as a gotcha.
 - **Which clauses a source admits - resolved by higher-kinded types.** ```Source<W<_>>``` and its refinements let a `Promise` source be a query source without being a filterable one, and the error lands on the `where` rather than on the source. Without higher kinds the protocol could not be written and the design would collapse to sequences only.
 - **Custom comparers, deliberately narrow.** `using` exists on `Ordering` alone and always means ```(a: T, b: T) => number```. Two surveyed languages put a comparer in the comprehension itself - SQL's `COLLATE` and XQuery's `collation` - and both put it on ordering alone; none of the fourteen has one on grouping, joining or distinctness, because a key does that work and is typeable as ```(value: T) => K``` where a general equality relation is not.
-- **Ordering by a type's own order - open.** ```orderby p``` on a type that defines its own comparison would need a `Comparable` protocol, which [operator overloading](../operatoroverloading.md) is the natural home for. This grammar composes with one: `using` becomes what you write when the type's order is not the one you want.
+- **Ordering depends on the provider.** The local live provider accepts the ordered types and explicit comparisons described above. A translated provider must establish equivalent semantics for each key or refuse the clause.
 - **Aggregates inside a group - resolved by the interface, not the grammar.** ```g.sum((x) => x.amount)``` is a method on ```Group.<K, T>``` rather than a clause, which is why `into` is worth having: it is what puts a group in scope for an ordinary expression to consume.

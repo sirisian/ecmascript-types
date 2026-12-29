@@ -25,13 +25,14 @@ const intake = jobs;
 const watches: [].<string> = ["D", "B", "D", "A"];
 let query: string = "";
 
-const open = view(jobs).filter(j =>
+const uniqueJobs = view(jobs).indexBy(j => j.id);
+const open = uniqueJobs.filter(j =>
   j.permitted && !j.done && j.title.toLowerCase().includes(query)
-);
-const priority = view(watches).lookupBy(open, id => id, j => j.id)
+).indexBy(j => j.id);
+const priority = view(watches).lookupBy(open, id => id)
   .distinctBy(j => j.id).take(2);
 const queue = priority.concat(open.sortBy(j => j.rank)).distinctBy(j => j.id);
-const closed = view(jobs).filter(j => j.permitted && j.done);
+const closed = uniqueJobs.filter(j => j.permitted && j.done);
 @memo const heading = String(queue.length) + " in dispatch";
 const stopTitle = effect(() => heading, host.setTitle);
 

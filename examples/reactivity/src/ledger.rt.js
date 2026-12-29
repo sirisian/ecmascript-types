@@ -11,7 +11,7 @@ class Entry {
 }
 
 // One instance per account. The host already owns the dense array.
-const entries: [].<Entry> = host.currentLedger();
+const entries: [].<Entry> = host.currentLedger(Entry);
 const importer = entries;
 let start: uint64 = 0;
 let selected: uint64 | null = null;

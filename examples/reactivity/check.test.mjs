@@ -8,7 +8,7 @@ import { collect, compare } from './check.mjs';
 test('all application checkpoints, including host-only steps, have a pinned source', () => {
   const { cases } = JSON.parse(collect().get('cases.json'));
   assert.deepEqual(cases.filter(c => c.status === 'executable').map(c => c.id).sort(),
-    ['autosave', 'bindings', 'bulk', 'cart', 'clock', 'cycle', 'feed', 'search']);
+    ['addresses', 'autosave', 'bindings', 'bulk', 'cart', 'clock', 'cycle', 'dispatch', 'editor', 'feed', 'ledger', 'picker', 'search', 'todo']);
   const groups = Object.groupBy(cases, c => c.group);
   const counts = group => Object.fromEntries(group.map(c => [c.id, c.steps.length]));
   assert.deepEqual(counts(groups.pattern), {
@@ -21,7 +21,7 @@ test('all application checkpoints, including host-only steps, have a pinned sour
 test('reject missing observations, broken imports, stale JSX, links and engine drift', t => {
   const base = mkdtempSync(join(tmpdir(), 'reactivity-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
-  for (const path of ['README.md', 'reactivity.md', 'examples/jsx.md', 'examples/reactivity',
+  for (const path of ['README.md', 'reactivity.md', 'examples/jsx.md', 'examples/linq.md', 'examples/reactivity',
     'array-numeric-arguments.md', 'array-insertion-initialization.md', 'array-growth-initialization.md',
     'scalar-rest-storage.md', 'typed-store-observations.md', 'typed-storage-deletion.md',
     'references.md', 'reference-loop-liveness.md']) {

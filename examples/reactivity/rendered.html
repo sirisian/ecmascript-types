@@ -1,0 +1,84 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Keyed input and picker check</title>
+<main></main>
+<output></output>
+<script src="layout.js"></script>
+<script src="render-trace.js"></script>
+<script>
+  const root = document.querySelector('main');
+  const output = document.querySelector('output');
+  const handlers = new Map();
+  const counts = [];
+  let flush;
+  function scheduler(read, deliver) {
+    flush = () => deliver(read());
+    return () => { flush = () => {}; };
+  }
+  function paint(panel) {
+    const focused = document.activeElement;
+    const range = focused instanceof HTMLInputElement ? [focused.selectionStart, focused.selectionEnd] : null;
+    const live = new Set();
+    function place(parent, nodes) {
+      const list = [];
+      function collect(node) {
+        if (node.type === '#group') node.children.forEach(collect);
+        else list.push(node);
+      }
+      nodes.forEach(collect);
+      for (const [i, node] of list.entries()) {
+        const el = node.dom ??= document.createElement(node.type);
+        if (el !== parent.children[i]) parent.insertBefore(el, parent.children[i] || null);
+        if (node.type === 'option') el.textContent = node.props.text;
+        else place(el, node.children);
+        el.disabled = !!node.props.disabled;
+        if (el.value !== node.props.value) el.value = node.props.value;
+        if (node.events.change) {
+          live.add(el);
+          if (!handlers.has(el)) {
+            const listener = () => node.events.change(el.value);
+            handlers.set(el, listener);
+            el.addEventListener('change', listener);
+          }
+        }
+      }
+      while (parent.children.length > list.length) parent.lastElementChild.remove();
+    }
+    place(root, panel.root ? [panel.root] : []);
+    for (const [el, listener] of handlers) {
+      if (live.has(el)) continue;
+      el.removeEventListener('change', listener);
+      handlers.delete(el);
+    }
+    if (focused.isConnected && root.contains(focused)) {
+      if (document.activeElement !== focused) focused.focus();
+      if (range) focused.setSelectionRange(...range);
+    }
+    if (handlers.size !== panel.listeners) throw Error('listener mismatch');
+    counts.push(handlers.size);
+  }
+  function focus(panel, node, a, b) {
+    node.dom.focus();
+    if (node.type === 'input') node.dom.setSelectionRange(a, b);
+  }
+  function inspect(panel, node) {
+    const el = node.dom;
+    if (el.value !== node.props.value) throw Error('value mismatch');
+    const active = document.activeElement === el;
+    return node.type === 'input' ? [active, el.selectionStart, el.selectionEnd] : [active];
+  }
+  const trace = controlsTrace(scheduler, null, paint, focus, inspect);
+  flush();
+  // Step with Enter. Tab and Shift+Tab can exercise native focus navigation.
+  let step = 0;
+  function advance() {
+    const action = ['start','replace','hide','revoke','close'][step++];
+    if (!action) return;
+    trace[action]();
+    flush();
+    output.value = JSON.stringify({ log: trace.log, listeners: counts });
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); advance(); }
+  });
+</script>
