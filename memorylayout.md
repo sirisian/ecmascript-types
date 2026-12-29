@@ -4,6 +4,10 @@ Value types have a defined in-memory layout, which is what lets a `[N].<T>` be a
 
 The default layout is the C, C++, and Rust rule, so a typed class is layout-compatible with the same declaration in those languages. The explicit-control decorators below are the `#[repr(C)]`, `#[repr(packed)]`, and `#[repr(align)]` of that world, plus the field offsets those languages keep internal.
 
+## Logical pages and borrowed storage
+
+A [live page](reactivity.md#live-pages) selects positions in an owned array. A borrowed `bank.window.<4>(offset)` designates storage in one allocation. If growth relocates the bank, the old borrow must still pass its generation and liveness checks. A new demand of `view(bank).window(offset, 4)` resolves the current range. A page grants no pin, byte address, or writable element location. Its cursor and a reader's field dependencies live outside the layout. They change neither stride nor reflected field offsets. Exposing raw bytes can end observation coverage.
+
 ## Layout properties
 
 Every value type and value type class that has a layout exposes it as three static properties. `byteLength` is the laid-out size in bytes, including any trailing padding required by the type's alignment; `alignment` is the byte alignment of the type; and `bitLength` is the size in bits, which is what an arbitrary-width integer needs to describe itself. A type's alignment is its byte length rounded up to a power of two, so `uint.<4>` sits at alignment one, `uint.<24>` at four, and `uint.<128>` at sixteen. There is no cap. This is the C and Rust rule — Rust aligns each scalar to its own size, and `u128` is sixteen-byte aligned to match C — and raising an alignment beyond it is what `@align` is for, as `#[repr(align(N))]` is there. A SIMD vector needs no separate rule: `float32x4` is sixteen bytes and so aligns to sixteen, which is how the register it occupies is addressed. A typed array's instance `byteLength` is its length times its element's `byteLength`.

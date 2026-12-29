@@ -7,6 +7,8 @@ import { collect, compare } from './check.mjs';
 
 test('all application checkpoints, including host-only steps, have a pinned source', () => {
   const { cases } = JSON.parse(collect().get('cases.json'));
+  assert.deepEqual(cases.filter(c => c.status === 'executable').map(c => c.id).sort(),
+    ['autosave', 'bindings', 'bulk', 'cart', 'clock', 'cycle', 'feed', 'search']);
   const groups = Object.groupBy(cases, c => c.group);
   const counts = group => Object.fromEntries(group.map(c => [c.id, c.steps.length]));
   assert.deepEqual(counts(groups.pattern), {
@@ -48,6 +50,10 @@ test('reject missing observations, broken imports, stale JSX, links and engine d
   writeFileSync(bridge, 'export function memo() {}');
   assert.throws(() => collect(base), assert.AssertionError);
   writeFileSync(bridge, files.get('reactivity.js.txt'));
+  const studio = join(base, 'examples/reactivity/studio-core.rt.js');
+  writeFileSync(studio, files.get('studio-core.rt.js.txt').replace('Sea', 'Red'));
+  assert.throws(() => collect(base), /review studio core/);
+  writeFileSync(studio, files.get('studio-core.rt.js.txt'));
   const editor = join(base, 'examples/reactivity/sampler-core.rt.js');
   writeFileSync(editor, files.get('sampler-core.rt.js.txt').replace('first = 12', 'first = 15'));
   assert.throws(() => collect(base), /review sample editor/);

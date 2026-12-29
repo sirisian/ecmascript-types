@@ -32,7 +32,7 @@ The equal switch still replaces the dependency. The retired write must leave the
 
 ## Lazy declarations
 
-Use `import { memo, effect, Changes, isCycle } from "std:reactivity"`. The fixture [bridge](examples/reactivity/reactivity.js) is a plain re-export. The standard module is available with runtime types, once per realm. Requesting it with the extension disabled follows the ordinary host loader. The separate `std:types` kit is unchanged.
+Use `import { memo, effect, Changes, isCycle, view } from "std:reactivity"`. The fixture [bridge](examples/reactivity/reactivity.js) is a plain re-export. The standard module is available with runtime types, once per realm. Requesting it with the extension disabled follows the ordinary host loader. The separate `std:types` kit is unchanged.
 
 ```js
 import { memo as derive } from "std:reactivity";
@@ -206,14 +206,145 @@ Register `editor.meter(render)`, pull `editor.read()` and `editor.readPair()`, a
 | Intercept mutator names | Familiar methods in autocomplete, silent gaps through old references | Rust `Vec` controls mutation through exclusive access. JavaScript admits other writers. | Fast special cases need receiver and identity guards plus fallback paths | Misses reflection, direct stores and overrides. An attempted range can overstate a partial failure. | Hard to audit every writer twice. Reject. |
 | Publish at stores with optional method context | Existing syntax and autocomplete work through old aliases. Errors still identify the failing operation. | Rust separates vector capacity from length. This proposal checks escaped locations dynamically. ECMAScript already orders individual stores. | Guard unobserved stores in inline caches. Record reached facts lazily. Retain range information only for structural interest. | Preserves checked prefixes, liveness and equal placement changes without replay | No new public wrapper or mutation callback. Adopt. |
 
-The engine tests exercise the ordered publication path through a private probe. Public cursors, JSX reconciliation and authorized recording have separate milestones. The probe does not measure optimized engine throughput.
+## Live pages
 
+The [ledger](examples/reactivity/src/ledger.rt.js) already has a dense array and an importer holding a reference to it. Ask for a window directly. A page describes which rows to read when a consumer asks for them.
+
+```js
+import { memo, effect, view } from "std:reactivity";
+
+let team: [].<Entry> = host.currentLedger();
+const importer = team;
+let start: uint64 = 0;
+const original = view(team).window(() => start, 4);
+@memo const current = view(team);
+@memo const page = current.window(() => start, 4);
+const stop = effect(() => page.snapshot(), host.paintRows);
+```
+
+`original` follows edits through `importer`. Replacing `team` redirects `current` and therefore `page`. The next demand retires the old branch even if both pages display the same amounts. `start` is read on demand. Passing `start` directly fixes its value when the plan is built. A plan can be shared. Call `stop()` to release an effect's interest. A memo retaining a current result or another mounted reader can still have its own inputs. After the last cursor closes, a later demand takes a fresh baseline.
+
+| Operation | Result and input |
+| --- | --- |
+| `view(a)` | Select the existing owned array. A view passed to `view` in its own realm stays the same object. Neither form copies rows. |
+| `p.window(start, width)` and `p.take(width)` | Return another plan. Take starts at zero. Clamp each start against its parent before subtracting and limiting width. A callable start runs once per demand under selector rules. |
+| `p.length` | The current count, a Number on ordinary arrays and `uint64` on typed arrays. A full four-row page can stay full when a distant row changes. |
+| `p[i]` and `p.at(i)` | Numeric indexing requires an existing position and throws `RangeError` on a miss. `at` accepts negative offsets from the end and returns `undefined` on a miss. `p["0"]` is an ordinary property lookup. |
+| `for (const row of p)` | Each step reads the current relative position, including a terminating bounds test. An early exit skips later rows. |
+| `p.snapshot()` | Extract this range once into an independent array. Preserve the homogeneous element type. Copy inline values and retain the identities of reference rows. A snapshot of a full source costs a full extraction. |
+
+Use safe integral Numbers or exact typed integers through `uint64`. An unsafe Number, fraction or coercible string passed as a range argument fails with `TypeError`. A negative width or absolute position fails with `RangeError`. An enormous exact start gives an empty page. Two successive windows starting at the maximum cannot wrap back to zero. The read-only plan has no index setter, mutating methods or borrowable element location. A returned reference row retains its existing field permissions. Keep the original array for edits.
+
+Dense means every position has an own data slot. A hole or indexed getter prevents extraction even outside the requested range. Repairing the layout permits a new demand. Ordinary scalar array operations keep their hole and prototype semantics. A logical page follows current positions through reallocation. A borrowed span still checks its original allocation and lifetime.
+
+### Occurrences and staged reads
+
+A row's position, occurrence and application key answer different questions. Overwriting position one retains that occurrence. Splicing out a row and inserting the same object creates a new occurrence. Stable sorting moves occurrences, including duplicates. In the ledger, selection follows the exact `uint64` ID. IDs `9007199254740992` and `9007199254740993` must never share a Number key. Prepending changes the visible offsets to −1, 0, 1, 2. Scrolling two rows shows 1, 2, 3, 4. Switching accounts resets selection even if revisions match.
+
+Open and register against one coherent count and revision. Qualify each occurrence by its source and coverage epoch. Known dense storage starts with one consecutive run. Split and join runs only where edits require it. Preserve moves proved by the operation. If an interrupted edit or nested mutation loses that proof, discard the affected baseline. A reader lagging behind a bounded suffix of coordinate changes can also request a fresh baseline. No cursor depends on a journal or retains removed rows for replay.
+
+A host preparing a page for later display follows three steps.
+
+1. Give each owner generation and region one pending request. Issue a new identity on every request. Retire it immediately on a changed intent, including a scroll away and back.
+2. Capture every source, range, epoch, count and revision before extracting. Prepare values privately. Include selection, permission, each contributing field and any borrowed lifetime. A mutable amount can change from 11 to 91 without replacing the row.
+3. Validate everything together on the owner agent. Consume the exact pending identity and install the readable state before invoking callbacks. Recheck permission and validity when using an installed callback. Duplicate, stale and disposed completions release only their own resources.
+
+The ten-million-row fixture counts four reads on first display, zero for a distant replacement, four for a prepend and four for a scroll. These counts measure extraction. Prepending into a contiguous array can still move its entire suffix. The interpreter counts runs, edges, issued tokens and logical metadata bytes. Production throughput, allocation overhead and physical storage costs require separate measurements.
+
+## Records and classes
+
+The [studio core](examples/reactivity/studio-core.rt.js) keeps a project brand and two references to the same optional style. Presence is part of the data model.
+
+```js
+function ink(style: any): string {
+  if (!Object.hasOwn(style, "accent")) return project.brand;
+  return style.accent === undefined ? "Off" : style.accent;
+}
+@memo const phoneInk = ink(project.phone);
+@memo const printInk = ink(project.print);
+```
+
+| Edit | Phone | Print |
+| --- | --- | --- |
+| Both start on the empty shared style | Sea | Sea |
+| `shared.accent = undefined` | Off | Off |
+| `project.brand = "Ochre"` | Off | Off |
+| `delete shared.accent` | Ochre | Ochre |
+| `project.print = { accent: "Plum" }` | Ochre | Plum |
+| `shared.accent = "Sea"` | Sea | Plum |
+
+Selecting `project.phone` alone follows the parent slot. Reading `accent` follows the chosen child too. A frozen parent can refer to a mutable child. A missing property observes the lookup path down to the selected owner. Replacing a prototype or shadowing a property can redirect that path. `in` tests existence along it. `Object.hasOwn` tests one owner. `Object.keys` depends on enumerable string keys in order. Adding a symbol changes `Reflect.ownKeys` and the symbol list. Updating a value alone changes none of those key lists.
+
+The [dispatch example](examples/reactivity/src/dispatch.rt.js) fixes a job's ID at construction. An old importer can edit its title, rank and completion flag. A consumer that reads just the ID can keep its result across those edits.
+
+```js
+class Job {
+  readonly id: string;
+  accessor rank: uint8;
+  accessor done: boolean = false;
+  constructor(id: string, rank: uint8) {
+    this.id = id;
+    this.rank = rank;
+  }
+  get label(): string { return this.done ? "Done" : String(this.rank); }
+}
+const job = new Job("A", 2);
+const setRank = Object.getOwnPropertyDescriptor(Job.prototype, "rank").set.bind(job);
+@memo const label = job.label;
+```
+
+When `done` is true the label no longer reads `rank`. The bound setter still checks and stores into the original private slot. A setter can write nothing, write several fields, or throw after writing. Publish each actual store once, with the admitted representation. A forwarding writer can reach a covered target. A trap that only reports success contributes no write. A reader cannot probe an unsupported proxy to discover what it might do.
+
+A participating helper contributes its actual closure reads. A library that wants to publish only availability can instead expose a live binding.
+
+```js
+// status.js
+let remaining = 2;
+export let ready = true;
+export function decrement() {
+  remaining--;
+  if (remaining === 0) ready = false;
+}
+```
+
+```js
+import { ready } from "./status.js";
+import { memo } from "std:reactivity";
+@memo const light = { on: ready };
+```
+
+At 2 → 1 the same `light` object survives. At 1 → 0 the next read produces a new one. There is no traversal of the library's private counter. A participating helper returning that counter would expose both transitions.
+
+| Storage | Supported observation | Boundary |
+| --- | --- | --- |
+| Plain data | Presence, lookup, descriptors, selected key order and values | A new own `undefined` can change the path |
+| Reference classes | Actual receiver, committed public and static fields, getters and setters | `super` starts from its home object's prototype and keeps the receiver |
+| Typed arrays of rows | Membership, placement and only the row fields read | A row edit can stale a display while its page membership stays current |
+| Private and protected state | Authorized slot reads and brand predicates, including generated accessors | A forged prototype grants no brand. Reflection exposes no new key or layout entry |
+| Inline values | Components read by a copy, including private backing slots | Equal contents can redirect future reads to a new location |
+| Opaque, shared or exotic storage | Explicit publication into a covered binding | Decline uncovered observation, including raw byte aliases and proxies |
+
+Compare immutable inputs after admission in their own representation. Signed zeros differ. Indistinguishable NaNs stay quiet. `uint8(7)` and `uint16(7)` remain distinct through `any`. Decimal cohorts such as `1.0` and `1.00` can be distinguished even when numerically equal. A distinct reference with equal fields redirects the read. An effect compares the final selected value separately, so a group that attaches, edits and removes a child may require no paint.
+
+Direct and indirect `eval` preserve their usual scope rules. A call to a public method inside `eval` can observe the same authorized fields as a normal call. A string cannot name a private field outside its declaring scope. A method borrowed by a forged receiver still fails its brand check. External writes remain forbidden during selection.
+
+### Design decisions for pages and receivers
+
+| Direction | Ergonomics | Prior art | Production cost | Correctness | Other and decision |
+| --- | --- | --- | --- | --- | --- |
+| Eager slice for every window | Familiar array methods suggest writable data | Rust `to_vec` makes a copy explicit | Copies on every derivation | A held slice misses future shifts | Keep only for explicit snapshots. Reject as the live default. |
+| Borrow a span | A moving page would unexpectedly expire | Rust slices borrow storage and restrict conflicting mutation | Cheap access but ties lifetime to allocation | Relocation or truncation can kill the borrow | Keep for memory operations. Reject as a UI page. |
+| Lazy logical view | Read-only methods are discoverable. A mistaken write fails at the view | Rust iterator `skip` and `take` bound work. A live page also repeats the selection | Guard dense storage, retain runs and only reached facts. Global reorder can require a permutation | Follows old writers and preserves occurrences without extending a borrow | Choose for pages. Keep request identities in the host. |
+| Observe every member of an instance | Simple until unrelated edits cause work | Rust `RefCell` checks a whole borrow and supplies no field notifications | Broad invalidation and unnecessary work across shapes | Exposes activity beyond the selected branch | Reject. Private state can change with a stable public result. |
+| Wrap each accessor or intercept each receiver | Requires routing old references through a wrapper | JavaScript proxies redirect operations. Rust field access has no corresponding universal wrapper | Adds dispatch and can disrupt inline caches | Misses earlier aliases and can change private receiver checks | Reject. A successful setter is insufficient evidence. |
+| Refuse every use of `eval` in a reader | A previously valid helper fails at demand | Rust has no runtime lexical eval. JavaScript already checks the caller's private environment | Simple guard, but it also rejects covered reads | Breaks existing direct and indirect binding observations | Reject. Enforce the same collection and authority checks inside eval. |
+| Follow semantic reads and actual stores | Ordinary field syntax, autocomplete and diagnostics survive | Rust getters explicitly read fields. Dynamic dependency collection is additional | Guard existing load and store paths, keep metadata outside shapes | Preserves access checks, prefix stores and exact representation | Choose. A library can control disclosure through a public binding. |
 
 ## Fixtures
 
 [Case manifest](examples/reactivity/cases.json) · [JSX macro](examples/jsx.md#the-macro) · [Runnable demo](examples/jsx.md#the-demo)
 
-The sources are typed modules. The `typed+jsx` mode additionally requires the captured JSX preprocessor. Commands, host callbacks, clock ticks and frame controls in the manifest describe host scenarios. They are data, never dynamically evaluated. A command string is one event, with a drain at its end. For an empty command list, sample the named fields and drain once. For a variant, replay the indicated number of completed steps in a fresh instance before taking the alternate action. Zero means immediately after registration, before the first pull or drain. Two strings in one row include a drain between them. Mount precedes the first drain. Read expected fields in declaration order. A history target names the root eligible for an independent authorized recorder in that scenario. `none` requests no recording. The binding, cart, clock and cycle traces are executable with the standard bridge. The channel-binding feed test exercises scoped registration independently. Its full record-based fixture and the other applications stay `deferred` until the required storage and host support lands.
+The sources are typed modules. The `typed+jsx` mode additionally requires the captured JSX preprocessor. Commands, host callbacks, clock ticks and frame controls in the manifest describe host scenarios. They are data, never dynamically evaluated. A command string is one event, with a drain at its end. For an empty command list, sample the named fields and drain once. For a variant, replay the indicated number of completed steps in a fresh instance before taking the alternate action. Zero means immediately after registration, before the first pull or drain. Two strings in one row include a drain between them. Mount precedes the first drain. Read expected fields in declaration order. A history target names the root eligible for an independent authorized recorder in that scenario. `none` requests no recording. The bindings, cart, search, autosave, feed, clock, bulk and cycle traces run with the standard bridge. The sample editor, ledger and studio also have standalone storage or host checks. Their complete applications still need later query, JSX or history features.
 
 | Module | Checkpoints | Owner and purpose |
 | --- | ---: | --- |

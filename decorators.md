@@ -529,6 +529,8 @@ namespace Reflect {
 
 ### Let / Const
 
+A [reactive class read](reactivity.md#records-and-classes) uses the member after decorators have run. A replacement getter contributes the fields it actually reads on its receiver. Calling the original getter still performs its brand check. A setter can update zero or several fields, and a throw preserves earlier commits. The generated `accessor` pair keeps its original private slot. Observation installs no member decorator, initializer, metadata entry or additional field.
+
 The standard [memo declaration](reactivity.md#lazy-declarations) uses one initialized `@memo const` identifier. Resolve the actual identity of the `std:reactivity` export, including aliases. It captures an initializer before evaluation and never reads a value to construct a decorator context. A lexical memo is read like the result of its initializer. Ordinary decorators below keep their usual application order.
 
 ```js

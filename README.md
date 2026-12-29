@@ -1182,6 +1182,8 @@ Two things in this design were already windows before the type had a name. An ar
 
 ### Array Views
 
+For a scrolling list, use a [live page](reactivity.md#live-pages) such as `view(entries).window(() => start, 4)` from `std:reactivity`. This selects the current logical positions of a dense owned array. It keeps the original aliases, follows reallocations and exposes read-only sequence operations. `snapshot()` fixes membership and preserves the identity of reference rows. Use the memory views below for direct access to a storage region.
+
 Like ```TypedArray``` views, this array syntax allows any array, even arrays of typed objects to be viewed as different objects. 
 
 ```js
@@ -3871,6 +3873,8 @@ const b: [10].<A|null>; // [null, ...]
 **Copy cost and construction.** Assigning, passing, or returning a value type copies its ```byteLength``` bytes, or one field at a time where it has no layout; there is no move that would leave the source invalid, so a large value type - a class with an inline ```[1024].<float64>``` field, say - is expensive to pass by value. Pass such a type by ```ref```, which is the borrow: a storage location and an index, with no copy and no allocation. Construction, on the other hand, never copies through a temporary. A constructor call, an object-literal ```:=``` conversion, and a value type ```return``` build their result directly in the destination - a binding, a field, an array element, or the caller's receiving slot - so ```return { ... } := Matrix4``` writes the caller's ```Matrix4``` in place rather than constructing one and copying it. This is the guaranteed copy elision C++17 specifies for prvalues, made part of the semantics here rather than left to the optimizer.
 
 ### Class Members
+
+[Reactive consumers](reactivity.md#records-and-classes) follow the actual receiver and storage read by ordinary members. A job can have a `readonly id` and a mutable `accessor rank: uint8`. Reading the ID alone stays independent of rank. A generated getter observes its existing private slot. A bound setter and an old alias perform the same checked store as before.
 
 An instance field or getter can supply the function for an inherited concrete method. The function must cover the effective overload group. A base `any` parameter permits a replacement taking `string`. A string reaches that function, and a `Dog` passed through the base throws at its argument boundary. A separate inherited `Dog` arm must still be supported, even if it was declared by a grandparent or added by a partial. The field can satisfy the call without carrying the method’s receiver marker. The checker reports a known incompatibility at declaration and checks a dependent contract when specialization resolves it. Reading a getter performs ordinary property lookup. An inherited own field still takes precedence over a derived prototype method. [Gradual callable replacement](gradual-callable-replacement.md)
 
