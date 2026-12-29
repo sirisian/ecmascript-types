@@ -489,7 +489,7 @@ This fragment uses application helpers for painting and replica storage. The [ta
 
 Calls require the owning agent and realm outside collection. This includes opening, reading a baseline, consuming, closing and stopping. Borrowing the method or its realm’s `Reflect.apply` grants no access. Use an owner function to deliberately export an approved result. A failed access leaves the queue and registration intact. Invalid arguments and unsupported openings throw `TypeError`. Use an ordinary options object with only own data fields. The default `profile: "descriptors"` retains writable, enumerable, configurable, declared type and position information. It admits locked fields and frozen data. The optional `"data"` profile admits only default writable, enumerable, configurable untyped slots and writable array length. Both profiles require representable public own string data throughout the reachable graph. An inherited property is outside that projection. Accessors, functions, symbols, proxies and holes cannot provide a baseline. A class can expose public data while keeping its private elements outside history. Private reads can still participate in a memo. A generated getter does not turn its backing slot into a public data property.
 
-The default limits are 256 unread groups and 8 MiB of encoded data including an unfinished group. Set `maxGroups` and `maxBytes` to positive safe integer Numbers. The baseline must also fit the byte limit separately. These are logical payload budgets. A large model may call for a smaller authorized root. The graph stays live while the journal is open. Do not keep a journal merely to read four rows.
+The default limits are 256 unread groups and 8 MiB of encoded data including an unfinished group. Set `maxGroups` and `maxBytes` to positive safe integer Numbers. The baseline must also fit the byte limit separately. An open group counts exactly as if sealed after each edit, including the group header, decimal edit indices and requested paths. If the next committed edit would take it over the limit, that reader loses its baseline immediately. A pull inside the group can already see the single `overflow` gap. The source write stands. These are logical payload budgets. A large model may call for a smaller authorized root. The graph stays live while the journal is open. Do not keep a journal merely to read four rows.
 
 ### Replay format
 
@@ -536,6 +536,31 @@ type Gap = { kind: "gap", epoch: symbol, reason: "authority" | "coverage" | "ove
 4. Invert a group in reverse ordinal order with the same checks against after-images. Restore the prior field at its recorded position, remove a creation, or replace the inserted range with the removed range and its placements. Restore the replica's previous versions. Live undo performs fresh checked writes. It can fail and cannot recreate a dead borrow.
 
 In the studio both phone and print initially name the same empty style. Setting accent to `undefined` creates a present key and disables both previews. Deleting the key later restores inheritance. Undo that deletion by **defining the key with undefined**. Undo its original creation by deleting it. Undo the print split by reconnecting its old node, preserving sharing. The paper definition continues to say Plum even after the live paper changes. The nine checkpoints produce nine edits in eight groups and ten paints including initial delivery. The reversed preview contributes two edits and no paint.
+
+### Aliases in a large editor
+
+A row can appear in a pinned section, the current search and a nested document. Use the owner ID to apply the change once. Request paths only when the UI needs to explain where an edit came from.
+
+```js
+const row = { title: "Draft" };
+const model = { pinned: [row], results: [row, row] };
+const log = Changes.open(model, { paths: true });
+Changes.group(() => {
+  row.title = "Ready";
+  model.results.shift();
+  row.title = "Sent";
+});
+const [first, removal, last] = log.next().edits;
+log.close();
+```
+
+| Edit | Paths to the owner in field order | Version check |
+| --- | --- | --- |
+| First title change | `[["pinned","0"],["results","0"],["results","1"]]` | The row goes from 0 to 1. |
+| Removal from results | `[["results"]]` | The removed occurrence names the row at version 1. |
+| Last title change | `[["pinned","0"],["results","0"]]` | The same row goes from 1 to 2. The saved removal still says 1. |
+
+Each path stops at the edited owner. Follow a key to completion before moving to the next key. Skip edges that revisit a node in the current path. A later path can visit the same node again. A shared branch that never reaches the owner contributes zero paths, even if it has millions of routes back to an ancestor. If the required paths themselves exceed the byte budget, the reader gets one `overflow` gap. No truncated list is delivered. A peer using just owner IDs can continue.
 
 ### Publication and recovery
 
@@ -601,8 +626,12 @@ Publication reports delivered packets. It makes no claim about intermediate fore
 | First four rows of a known dense run | One run and a cursor, then four loads and four placement tokens. At lengths 20, 100,000, 1,000,000 and 10,000,000 the engine262 logical source reports 72 metadata bytes before and after extraction, zero after last close. No row reads at open. These counters exclude object headers, source storage and the result. |
 | Full scan, filtering and global order | A full scan visits every candidate. Global sort can read all keys and perform O(n log n) comparisons before returning a page. Include retained contenders and indexes. |
 | Joins and repeated views | Budget both input key scans and a lookup index, plus returned matches. Repeated segments share source storage but need distinct output occurrence paths and UI keys. |
-| Deep recording | Baseline work and storage grow with the reachable nodes and fields. Charge retained before-images, definitions, pending groups and requested paths separately. Simple path count can grow exponentially. The interpreter updates existing scalar slots in flat arrays directly. Forty point writes need only the opening scan. For general graphs it rebuilds reachable membership on a publication, including each expanded destination. A large edit or many readers can make this expensive. |
+| Deep recording | Baseline work and storage grow with the reachable nodes and fields. Charge retained before-images, definitions, pending groups and requested paths separately. Simple path count can grow exponentially. The interpreter indexes existing scalar fields and array elements per registration. Each structural change, inline replacement or edge change can still rebuild membership. Path reporting adds a reverse edge index, ordered traversal of relevant edges and reachability checks at branches that may contain cycles. |
 | Last disposal | Release reader edges, branches, cursor fragments and private journal state. A retained delivered image belongs to its consumer. Collector tests supplement deterministic ownership counts. |
+
+In `reactivity/lifetime.test.mts`, changing the same scalar field 40 times in arrays of 16, 256 and 1,024 records took 41 full graph scans at each size before indexing. It now takes one opening scan. Removing the edited row takes a second scan and reports version 40. The test uses the default path setting and counts graph scans, including admission. It does not measure bytes allocated or elapsed time. A journal keeps its own current versions and a shallow list of field images for each retained definition. It can replace one scalar slot without updating all incoming edges. Resolve a reference's version when an operation captures that field.
+
+Passing the root to a helper should also preserve an ordinary reference without inferring the types of every nested field. In the interpreter, copy and equality first check the applicable value rules, including fixed aggregates, class identity and carried types. The structural reflection walk is unnecessary to decide whether the instance is a value class. Explicit reflection and type-directed checks still compute the required type. The deep history test passes a chain of 12,000 links to an ordinary function and checks that the journal reports every key. The separate equality test exercises 28 levels of repeated array sharing.
 
 For a native implementation, keep metadata outside shapes and packed elements. A first observer may appear inside a warmed writer. Reconstruct the owner, active interval and placement at every optimization exit. Compare an unmodified engine with dormant observation, unrelated interest, sparse interest, full interest and post-disposal at the same call sites. Hold work and callbacks constant. Measure cold and warm distributions, allocations, code size, inline caches, pauses, deoptimization and cross-agent synchronization. Vary insertion argument count independently of prior length. Record build, hardware, samples and raw results. Native timing, physical allocation, synchronization and focus on a production host remain pending. Interpreter counters and offscreen focus checks cover different questions.
 
@@ -616,6 +645,15 @@ For a native implementation, keep metadata outside shapes and packed elements. A
 | **Choose descriptor images by default, with restricted data consumers** | Opening a locked sampler works. Simpler consumers can decline it. | Rust structural copies can preserve typed values. JavaScript property attributes need additional representation. | Store flags and declared types per slot. | Replay preserves absence, width and actual locks. Recheck live undo. | No private storage in records. |
 | Reject live objects or JSON as the sole before-image | Familiar values until later writes or serialization change them. | A Rust shared reference also lacks version history. A deep clone needs explicit alias handling. | Retains sources or copies large graphs repeatedly. | Loses versions, numeric distinctions, cycles or own undefined. | Can disclose later changes. |
 | **Keep conflict resolution in the application** | The editor knows whether a repeated song is the same placement. | Rust collections provide indexed operations. A replicated sequence additionally needs a stable application identity and merge policy. | No conflict metadata for local-only edits. | Check anchors, authority, retries and partial completion against the original document. | Reject universal positional rebasing because numeric offsets cannot encode user intent. |
+
+### Exact paths and scalar stores
+
+| Direction and decision | Ergonomics | Prior art including Rust | Optimized engine cost | Correctness and liveness | Other |
+| --- | --- | --- | --- | --- | --- |
+| **Keep owner IDs by default and exact, budgeted paths on request.** | One edit has all its locations when requested. No extra source API or completion choices. | A Rust graph can use node indices for identity and a separate simple-path iterator. The history also needs versions at a specific cut. | Index live slots outside shapes. A guarded scalar store can update one slot. Build reverse edges only for path readers. | Prove both slots scalar at the live owner. Check access and coverage first. Preserve immutable cuts and refuse stale borrows. | Limits depend on the encoded group. A wide fan-out can still exhaust a path reader. |
+| Reject rebuilding the graph and counting search steps as bytes. | Unrelated data can break a working reader. The remedy is hard to predict. | A Rust traversal limit bounds work. It cannot describe the length of an encoded result. | Whole-graph work per keystroke. Equivalent optimizations could change the cutoff. | Rebuilding can prove membership after an edge changes. Search exhaustion cannot establish loss of coverage. | Rebuilds remain useful for structural changes. |
+| Reject a single preferred path or a truncated list. | A diagnostic silently omits a pinned or repeated occurrence. | A Rust spanning tree records one predecessor. It cannot enumerate aliases. | Lower output cost, plus a policy for choosing a path. | A partial result violates the promised pre-edit projection. Use owner IDs alone when sufficient. | One explicit gap lets an application reopen on a smaller authorized root. |
+| Reject rewriting incoming references on every scalar edit. | Same API and autocomplete, with less predictable latency on shared rows. | A Rust arena can resolve one current version by index. A copied handle alone cannot recover an earlier version. | Every alias becomes a store, even with paths off. Adds write barriers and cache traffic. | Only private, live copies could be rewritten. Changing a saved version breaks replay. | A live index trades space at admission for fewer writes. |
 
 ### Borrowing a history method
 
