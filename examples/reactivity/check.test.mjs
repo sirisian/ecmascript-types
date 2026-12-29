@@ -19,7 +19,10 @@ test('all application checkpoints, including host-only steps, have a pinned sour
 test('reject missing observations, broken imports, stale JSX, links and engine drift', t => {
   const base = mkdtempSync(join(tmpdir(), 'reactivity-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
-  for (const path of ['README.md', 'reactivity.md', 'examples/jsx.md', 'examples/reactivity']) {
+  for (const path of ['README.md', 'reactivity.md', 'examples/jsx.md', 'examples/reactivity',
+    'array-numeric-arguments.md', 'array-insertion-initialization.md', 'array-growth-initialization.md',
+    'scalar-rest-storage.md', 'typed-store-observations.md', 'typed-storage-deletion.md',
+    'references.md', 'reference-loop-liveness.md']) {
     cpSync(new URL('../../' + path, import.meta.url), join(base, path), { recursive: true });
   }
   const files = collect(base);
@@ -45,6 +48,10 @@ test('reject missing observations, broken imports, stale JSX, links and engine d
   writeFileSync(bridge, 'export function memo() {}');
   assert.throws(() => collect(base), assert.AssertionError);
   writeFileSync(bridge, files.get('reactivity.js.txt'));
+  const editor = join(base, 'examples/reactivity/sampler-core.rt.js');
+  writeFileSync(editor, files.get('sampler-core.rt.js.txt').replace('first = 12', 'first = 15'));
+  assert.throws(() => collect(base), /review sample editor/);
+  writeFileSync(editor, files.get('sampler-core.rt.js.txt'));
   const input = join(base, 'examples/reactivity/src/cart.rt.js');
   writeFileSync(input, files.get('cart.rt.js.txt').replace('./reactivity.js', './missing.js'));
   assert.throws(() => collect(base), /cart imports/);

@@ -32,6 +32,12 @@ export function collect(base = root) {
   const bridge = text(join(dir, 'reactivity.js'));
   assert.equal(bridge, 'export { memo, effect, Changes, isCycle } from "std:reactivity";\n');
   files.set('reactivity.js.txt', bridge);
+  const sampler = text(join(dir, 'sampler-core.rt.js'));
+  assert(sampler.startsWith('import { memo, effect, Changes } from "./reactivity.js";\n'));
+  assert.equal(digest(sampler), 'b04b13ca93f636441cc6e44b4478e4c16f6b8e08d34ac82b78cc29c3b0b31337', 'review sample editor');
+  const mount = sampler.slice(sampler.indexOf('const bank:'), sampler.indexOf('\n\nfunction* paste'));
+  assert(document.includes('```js\n' + mount + '\n```'), 'sample editor source');
+  files.set('sampler-core.rt.js.txt', sampler);
   const example = text(join(base, 'examples/jsx.md'));
   for (const part of ['macro', 'demo']) {
     const heading = '## The ' + part[0].toUpperCase() + part.slice(1);
@@ -47,7 +53,7 @@ export function collect(base = root) {
     ids.add(id);
     assert.equal(input, 'src/' + id + '.rt.js');
     assert(document.includes('[' + id + '](examples/reactivity/' + input + ') | ' + steps.length + ' |'), id + ' checkpoints');
-    assert.equal(c.status, c.phases.every(phase => phase <= 2) ? 'executable' : 'deferred');
+    assert.equal(c.status, c.phases.every(phase => phase <= 3) ? 'executable' : 'deferred');
     assert(['application', 'pattern', 'smoke'].includes(c.group));
     assert(c.phases.length && c.phases.every(n => Number.isInteger(n) && n >= 1 && n <= 9));
     assert(/^sec-[a-z-]+$/.test(c.clause));

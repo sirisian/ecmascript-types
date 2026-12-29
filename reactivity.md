@@ -141,6 +141,74 @@ These are implementation targets for a controlled application on one agent. Obse
 
 A scalar subscription needs only the facts read. A four-row page over known dense storage should extract four rows without scanning or copying its source. Global ordering pays for its index. An exact recorder pays for coverage of the authorized graph. A journal preserves local operations. The application supplies transport, ordering, gap detection and undo policy.
 
+## Array observations and borrow validity
+
+The [sample editor](examples/reactivity/sampler-core.rt.js) runs the storage part of the [waveform example](examples/reactivity/src/sampler.rt.js) with the standard bridge. Its meter follows the second byte. The owner, the old control, a borrowed byte and a two-byte window all exist before any consumer runs.
+
+```js
+const bank: [].<uint8> = [8, 24, 40, 32];
+bank.reserve(12);
+Object.defineProperty(bank, "2", { writable: false });
+const legacy = bank;
+let ref first = legacy[0];
+const pair = legacy.window.<2>(0);
+
+@memo const second = bank[1];
+@memo const borrowed = pair[0];
+@memo const logical = bank[0];
+```
+
+A `const` holds the same growable array across edits. Reading `bank` alone observes no elements. With `let current = bank`, a memo reading `current[1]` switches its inputs after `current` selects another bank. The old control keeps its original target. A scalar copied by `const level = bank[1]` is a snapshot. A fixed value tuple passed through a copying boundary also has its own storage. A `ref` follows a particular location until it is rebound or that location dies. A placement is one appearance in an ordered sequence. Two equal insertions can have distinct placements.
+
+| Expression in a reader | What can change its answer |
+| --- | --- |
+| `bank.length` or `bank.capacity` | The respective count. A reserved append changes length. A move can change capacity alone. A shrink retains spare capacity until an actual release. |
+| `bank[0]`, `legacy["0"]` or `Reflect.get(legacy, "0")` | The same position and applicable bounds. A cached out-of-range failure can recover on growth. A plain array also follows the lookup through a hole. |
+| `a.at(2)` or `a.at(-1)` | The absolute bounds test and selected position, plus the length needed to resolve a relative position. A generic receiver still runs its length getter. |
+| `1 in a` or `Object.hasOwn(a, 1)` | Existence along the searched prototype chain or just on the receiver. Changing a present value alone preserves both answers. |
+| `Reflect.ownKeys(a)`, `Object.keys(a)` or a descriptor read | Ordered own keys, the tested enumeration flags or the full selected descriptor. A hole and an own `undefined` differ. |
+| `a.some(test)`, `a.find(test)`, `a.indexOf(value)`, `for … of`, `[...a]` or `new Set(a)` | Reached tests, iterator steps including termination, callbacks and data. A successful first test reads no suffix. A Set built privately may be consumed within the same evaluation. |
+| `first`, `pair[0]` or a narrower borrowed window | The selected target, validity of the captured allocation and the reached owner position at the accumulated offset. An element reference also requires the original location to survive. |
+
+Creating a window inside a memo captures the current allocation. After relocation, demanding that memo again derives a fresh window. A window saved before relocation stays invalid, including when a memo reads it for the first time.
+
+A comparison can narrow one demand of a memo. A write or call can change the next demand, even for a `const` memo whose initializer is a single indexed read. Recheck the result after such a boundary. A local scalar copy retains its own narrowing. Replacing an inline object by an equal copy must redirect field dependencies to its current storage.
+
+### Sample editor checkpoints
+
+Register `editor.meter(render)`, pull `editor.read()` and `editor.readPair()`, and drain after each action. Stop the returned effect when closing the display. The edit column counts committed changes in the existing sampler manifest. It excludes capacity changes. No recording API is required.
+
+| Action | Bank after the action | Edits | Observation |
+| --- | --- | ---: | --- |
+| Mount | `8,24,40,32` | 0 | Meter delivers 24. Capacity is at least 12. |
+| `edit()` | `12,28,40,32` | 2 | Write through the old reference and the window. Meter delivers 28. |
+| `paste()` | `16,28,40,32` | 3 | The generator writes 16. The bad second item throws `TypeError` before the outer splice writes. |
+| `replace()` | `16,36,40,32` | 4 | The catch reads 36 immediately. Locked index 2 refused 44. Meter delivers 36 after the group. |
+| `repeat()` | `16,36,40,32` | 5 | The removed array contains 36. Reinsertion creates a new placement at the same live location. The meter stays quiet. |
+| `pause()`, then `append(999)` | `16,36,40,32` | 5 | The suspended reference loop refuses a length change with `TypeError` before byte admission. |
+| `nudge()` | `16,20,40,32` | 6 | The pin permits an in-range edit. Meter delivers 20. |
+| `close()`, then `append(999)` and `append(48)` | `16,20,40,32,48` | 7 | After close, 999 fails with `RangeError` and 48 succeeds. |
+| `grow()` | `16,20,40,32,48` | 7 | Both old borrows throw `TypeError`. Logical position zero still holds 16. The meter still reads 20. |
+
+### Where publication happens
+
+1. Select the receiver and function normally. Optional calls can skip arguments. Spread finishes before dispatch. Preserve the captured length, coercions and the difference between `splice(i)` and `splice(i, undefined)`. An override runs its own code. Bound, borrowed and reflected calls follow the selected intrinsic.
+2. Check pins, geometry, moves and extents at the existing boundaries. [Numeric arguments](array-numeric-arguments.md) and [insertion initialization](array-insertion-initialization.md) determine which items can be prepared at the actual destination types. An eligible homogeneous byte insertion rejects a bad second argument before species creation. With [ordered scalar rests](scalar-rest-storage.md) on a byte-or-Boolean backing, a first accepted append can survive the second refusal.
+3. Respect [checked stores](typed-store-observations.md) through callbacks and reentry. Reuse uninterrupted admission, recheck after invalidating effects and preserve a conversion’s own exception. Never invoke an accessor or iterator again to recover a change. A nested edit owns its own origin. A reader opened during index coercion sees the current prefix and subsequent writes.
+4. Publish once per committed destination before reentry. [Dense growth](array-growth-initialization.md) can prepare defaults privately. [Removal](typed-storage-deletion.md) can stop at a locked index. Only the visible slots and effective length count. `copyWithin` keeps its specified direction. The proposal's indexed `set(source, offset)` reads and stores forward, so overlapping inputs can read earlier stores. A copying method leaves the source alone except for independent callback effects.
+5. Follow [reference liveness](references.md) and [loop pins](reference-loop-liveness.md). After `shift()` the surviving first location reads its new value. Regrowth never revives a reference to the removed tail. An equal rebind changes the target. A standalone borrow, meter or sequence imposes no loop pin. Only the owning loop releases its pin after suspension or cleanup. A read-only window stays read-only. If exposing bytes makes writers unobservable, retire cached reads and refuse unsupported observation.
+
+### Choosing a publication boundary
+
+| Direction | Ergonomics | Prior art | Engine cost | Correctness | Other and decision |
+| --- | --- | --- | --- | --- | --- |
+| Compare snapshots after a method | Familiar final values, surprising callback reads | Rust `Vec::clone` makes the cost explicit. It is a poor fit for ordinary aliases. | Copy or scan the source per call | Misses intermediate writes, equal insertions and removed then regrown locations | Retains unrelated values. Reject. |
+| Intercept mutator names | Familiar methods in autocomplete, silent gaps through old references | Rust `Vec` controls mutation through exclusive access. JavaScript admits other writers. | Fast special cases need receiver and identity guards plus fallback paths | Misses reflection, direct stores and overrides. An attempted range can overstate a partial failure. | Hard to audit every writer twice. Reject. |
+| Publish at stores with optional method context | Existing syntax and autocomplete work through old aliases. Errors still identify the failing operation. | Rust separates vector capacity from length. This proposal checks escaped locations dynamically. ECMAScript already orders individual stores. | Guard unobserved stores in inline caches. Record reached facts lazily. Retain range information only for structural interest. | Preserves checked prefixes, liveness and equal placement changes without replay | No new public wrapper or mutation callback. Adopt. |
+
+The engine tests exercise the ordered publication path through a private probe. Public cursors, JSX reconciliation and authorized recording have separate milestones. The probe does not measure optimized engine throughput.
+
+
 ## Fixtures
 
 [Case manifest](examples/reactivity/cases.json) · [JSX macro](examples/jsx.md#the-macro) · [Runnable demo](examples/jsx.md#the-demo)

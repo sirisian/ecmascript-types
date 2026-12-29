@@ -5699,7 +5699,7 @@ The following global objects could be used as types:
 
 ### Reactivity
 
-[Reactivity](reactivity.md) describes demand-driven formulas, scoped effects, sequence views and authorized change history over ordinary storage.
+[Reactivity](reactivity.md) describes demand-driven formulas, scoped effects, sequence views and authorized change history over ordinary storage. The [sample editor](reactivity.md#array-observations-and-borrow-validity) shows array edits through old aliases, a reference and a window.
 
 ### Standard Library
 

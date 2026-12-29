@@ -130,3 +130,5 @@ A scalar pattern stores written runs, not a current partition or expanded finite
 The new conformance corpus tests desired outcomes rather than preserving old failures. The delivery report records exact build, paired-baseline, bounded regression, typecheck and patch-application evidence. This document deliberately does not mark general contextual literal distribution, general heterogeneous conversion beyond the required scalar family, object/metadata effects, recursive inference, portable evaluation budgets or full regression completion as done.
 
 Prior art used above: [Rust mutable-reference variance](https://doc.rust-lang.org/reference/subtyping.html), [Rust coercion sites](https://doc.rust-lang.org/reference/type-coercions.html), and [ECMAScript reverse property-operation order](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.reverse). The recommendations are inferences for this proposal; none of these sources implements its runtime rest guards.
+
+For the observable prefix when a later item fails admission, see [array observations and borrow validity](reactivity.md#array-observations-and-borrow-validity).

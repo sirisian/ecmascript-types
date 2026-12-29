@@ -50,3 +50,5 @@ For [prepared insertion items](array-numeric-arguments.md#when-are-insertion-arg
 This continuation forwards an already successful check. Before success, a receiving operation retains its raw structural inputs across failed membership and conversion under [failed-membership-observations.md](failed-membership-observations.md). That separate record preserves values, not admission, backing or reference authority. It also distinguishes operation-owned writes from independent reentry and required post-write observations; it cannot justify skipping the first receiving check here.
 
 Sources: [ECMAScript ordinary Set](https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor), [Rust expression evaluation](https://doc.rust-lang.org/reference/expressions.html#evaluation-order-of-operands), and the proposal's receiving checks, selected construction, inherited storage and reference-liveness rules. Performance recommendations are design judgments.
+
+For invalidation at the final destination and independent nested writes, see [array observations and borrow validity](reactivity.md#array-observations-and-borrow-validity).
