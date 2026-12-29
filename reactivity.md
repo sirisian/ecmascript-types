@@ -240,7 +240,7 @@ Dense means every position has an own data slot. A hole or indexed getter preven
 
 ### Occurrences and staged reads
 
-A row's position, occurrence and application key answer different questions. Overwriting position one retains that occurrence. Splicing out a row and inserting the same object creates a new occurrence. Stable sorting moves occurrences, including duplicates. In the ledger, selection follows the exact `uint64` ID. IDs `9007199254740992` and `9007199254740993` must never share a Number key. Prepending changes the visible offsets to −1, 0, 1, 2. Scrolling two rows shows 1, 2, 3, 4. Switching accounts resets selection even if revisions match.
+A row's position, occurrence and application key answer different questions. Overwriting position one retains that occurrence. Splicing out a row and inserting the same object creates a new occurrence. Stable sorting moves occurrences, including duplicates. Sorting a live four-element window at offset 1 over `[9, 3, 1, 1, 2, 8]` gives `[9, 1, 1, 2, 3, 8]`. The four origins relative to the window are 1, 2, 3 and 0. The journal reports a splice starting at 1 in the owner, carrying the original placements from 2, 3, 4 and 1. An existing cursor retains the same epoch. Both endpoints keep their placements. In the ledger, selection follows the exact `uint64` ID. IDs `9007199254740992` and `9007199254740993` must never share a Number key. Prepending changes the visible offsets to −1, 0, 1, 2. Scrolling two rows shows 1, 2, 3, 4. Switching accounts resets selection even if revisions match.
 
 Open and register against one coherent count and revision. Qualify each occurrence by its source and coverage epoch. Known dense storage starts with one consecutive run. Split and join runs only where edits require it. Preserve moves proved by the operation. If an interrupted edit or nested mutation loses that proof, discard the affected baseline. A reader lagging behind a bounded suffix of coordinate changes can also request a fresh baseline. No cursor depends on a journal or retains removed rows for replay.
 
@@ -528,7 +528,7 @@ type Group = {
 type Gap = { kind: "gap", epoch: symbol, reason: "authority" | "coverage" | "overflow" }
 ```
 
-`Scalar` stands for an admitted immutable primitive. A definition uses storage order for record fields and ascending index for arrays. Array length follows from the fields. Type text describes the stored type. It cannot grant access or construct a nominal instance. These in-memory records require an application codec before transport. Plain JSON loses symbols, widths, signed zero and own undefined.
+`Scalar` stands for an admitted immutable primitive. Discover reference nodes in breadth-first order. A definition uses storage order for record fields and ascending index for arrays, including newly attached arrays filled out of order. Array length follows from the fields. Type text describes the stored type. It cannot grant access or construct a nominal instance. These in-memory records require an application codec before transport. Plain JSON loses symbols, widths, signed zero and own undefined.
 
 1. Allocate a replica node for every definition before wiring edges. Node 1 is the root. References name node identity at a particular cut. Each node has its own current version. Do not duplicate a child for each incoming edge. Inline images have ID and version zero and belong to their containing field.
 2. Check the epoch, base revision and order of edits. Install each edit's newly reachable definitions together. For every edit check the owner version and before-image, including the referenced node's version at this cut. Apply the edit once. Advance the owner's version and, after the last edit, the root revision. A detached cycle stops contributing. A reintroduced node gets a fresh definition at a newer version.
@@ -562,13 +562,38 @@ log.close();
 
 Each path stops at the edited owner. Follow a key to completion before moving to the next key. Skip edges that revisit a node in the current path. A later path can visit the same node again. A shared branch that never reaches the owner contributes zero paths, even if it has millions of routes back to an ancestor. If the required paths themselves exceed the byte budget, the reader gets one `overflow` gap. No truncated list is delivered. A peer using just owner IDs can continue.
 
+### When a row moves
+
+A placement follows one occurrence. Property attributes stay with the property that receives the write. For example, a list might hide index 1 from enumeration.
+
+```js
+const rows = [10, 20, 30, 40, 50];
+Object.defineProperty(rows, "1", { enumerable: false });
+const log = Changes.open(rows);
+rows.shift();
+const change = log.next().edits[0];
+log.close();
+```
+
+The array now contains `[20, 30, 40, 50]`. Index 1 still has `enumerable: false`. The splice starts at 0 and contains these images. Letters stand for placement identities.
+
+| Before | After |
+| --- | --- |
+| 0 holds 10 at A, enumerable | 0 holds 20 at B, enumerable |
+| 1 holds 20 at B, hidden | 1 holds 30 at C, hidden |
+| 2 holds 30 at C, enumerable | End of inserted images |
+
+Only A left the list. B and C occur on both sides because each changed attributes. A replica splices out three images and inserts two, then renumbers the untouched suffix. D and E slide left with their attributes unchanged. The inverse exchanges the two lists. The same rule applies to writable, configurable and declared type information. Extend both lists through the **last** changed suffix descriptor, retaining any intervening occurrences. If the suffix descriptors agree, the edit for a shift removes just the head. A sort or reverse already reports the whole permuted range. Explicit replacement keeps its own rule and assigns a fresh placement even for an equal value.
+
+Compare graph membership immediately before and after each observable publication. Suppose `rows.splice(0, 1, { other: leaf })` replaces `{ leaf }`. The two parents differ, but the existing leaf stays covered at its current version. Its next write has path `["0","other"]` for a reader rooted at `rows`. Two separate calls to remove and reinsert it can instead disconnect the leaf, even in one group. Such a reader needs a fresh definition at a newer version. A reader whose root also contains a pin to the leaf can stay continuously attached. A cycle by itself cannot keep a detached selection in the journal.
+
 ### Publication and recovery
 
 | Source action | Journal result |
 | --- | --- |
 | Add or replace own data, change an admitted descriptor, write through a live alias | One Set at the physical owner. Derive `isNew` from prior own presence. An inline mutation replaces its enclosing slot. |
 | Delete a record field | One Unset with its old position and value. A missing key is silent. |
-| Dense push, pop, shift, unshift, splice or resize | One normalized splice for proven uninterrupted movement. Include initialized defaults once. Preserve suffix placements. Equal explicit reinsertion has a fresh placement. |
+| Dense push, pop, shift, unshift, splice or resize | One normalized splice for proven uninterrupted movement. Include initialized defaults once. Preserve suffix placements. Include moved fields through the last descriptor change. Equal explicit reinsertion has a fresh placement. |
 | Proven sort or reverse | One range carrying the actual input placements in the new order. Equal values may exchange places. Identity order is silent. |
 | Fill or copyWithin | Effective destination Sets in execution order. A copied destination acquires a distinct placement. |
 | Callback, cancellation, refusal or failure | Flush any committed prefix before reentry. Use actual existing-position Sets and contiguous published tail changes. Keep independent nested changes. End the interval if the prefix cannot be represented. |
@@ -626,10 +651,12 @@ Publication reports delivered packets. It makes no claim about intermediate fore
 | First four rows of a known dense run | One run and a cursor, then four loads and four placement tokens. At lengths 20, 100,000, 1,000,000 and 10,000,000 the engine262 logical source reports 72 metadata bytes before and after extraction, zero after last close. No row reads at open. These counters exclude object headers, source storage and the result. |
 | Full scan, filtering and global order | A full scan visits every candidate. Global sort can read all keys and perform O(n log n) comparisons before returning a page. Include retained contenders and indexes. |
 | Joins and repeated views | Budget both input key scans and a lookup index, plus returned matches. Repeated segments share source storage but need distinct output occurrence paths and UI keys. |
-| Deep recording | Baseline work and storage grow with the reachable nodes and fields. Charge retained before-images, definitions, pending groups and requested paths separately. Simple path count can grow exponentially. The interpreter indexes existing scalar fields and array elements per registration. Each structural change, inline replacement or edge change can still rebuild membership. Path reporting adds a reverse edge index, ordered traversal of relevant edges and reachability checks at branches that may contain cycles. |
+| Deep recording | Baseline work and storage grow with the reachable nodes and fields. Charge retained before-images, definitions, pending groups and requested paths separately. Simple path count can grow exponentially. The interpreter indexes live fields, incoming parent counts and inline owners per registration. Path reporting additionally retains reverse field indices and requires ordered traversal with reachability checks at branches that may contain cycles. |
 | Last disposal | Release reader edges, branches, cursor fragments and private journal state. A retained delivered image belongs to its consumer. Collector tests supplement deterministic ownership counts. |
 
-In `reactivity/lifetime.test.mts`, changing the same scalar field 40 times in arrays of 16, 256 and 1,024 records took 41 full graph scans at each size before indexing. It now takes one opening scan. Removing the edited row takes a second scan and reports version 40. The test uses the default path setting and counts graph scans, including admission. It does not measure bytes allocated or elapsed time. A journal keeps its own current versions and a shallow list of field images for each retained definition. It can replace one scalar slot without updating all incoming edges. Resolve a reference's version when an operation captures that field.
+In `reactivity/lifetime.test.mts`, changing a field 40 times and removing the edited row takes one opening graph scan at 16, 256 and 1,024 rows. The removal reports version 40. Resolve references at the cut of each captured image. Updating one live version leaves all previously published images intact.
+
+A second check at those sizes pushes and pops a pinned subtree and replaces one element eight times. These 24 operations examine 32 old and new range slots, discover eight fresh records and keep the opening scan count at one. A reverse followed by a sort examines another four slots per row across the two operations and discovers no new records. These counts exclude the underlying array operations, path enumeration, delivered records and byte accounting. A prepend or width-changing splice can still touch every shifted slot. Deleting a record key can renumber later fields. Large insertions, actual disconnections and reverse searches with many competing routes can still require substantial work.
 
 Passing the root to a helper should also preserve an ordinary reference without inferring the types of every nested field. In the interpreter, copy and equality first check the applicable value rules, including fixed aggregates, class identity and carried types. The structural reflection walk is unnecessary to decide whether the instance is a value class. Explicit reflection and type-directed checks still compute the required type. The deep history test passes a chain of 12,000 links to an ordinary function and checks that the journal reports every key. The separate equality test exercises 28 levels of repeated array sharing.
 
@@ -650,10 +677,31 @@ For a native implementation, keep metadata outside shapes and packed elements. A
 
 | Direction and decision | Ergonomics | Prior art including Rust | Optimized engine cost | Correctness and liveness | Other |
 | --- | --- | --- | --- | --- | --- |
-| **Keep owner IDs by default and exact, budgeted paths on request.** | One edit has all its locations when requested. No extra source API or completion choices. | A Rust graph can use node indices for identity and a separate simple-path iterator. The history also needs versions at a specific cut. | Index live slots outside shapes. A guarded scalar store can update one slot. Build reverse edges only for path readers. | Prove both slots scalar at the live owner. Check access and coverage first. Preserve immutable cuts and refuse stale borrows. | Limits depend on the encoded group. A wide fan-out can still exhaust a path reader. |
-| Reject rebuilding the graph and counting search steps as bytes. | Unrelated data can break a working reader. The remedy is hard to predict. | A Rust traversal limit bounds work. It cannot describe the length of an encoded result. | Whole-graph work per keystroke. Equivalent optimizations could change the cutoff. | Rebuilding can prove membership after an edge changes. Search exhaustion cannot establish loss of coverage. | Rebuilds remain useful for structural changes. |
+| **Keep owner IDs by default and exact, budgeted paths on request.** | One edit has all its locations when requested. No extra source API or completion choices. | A Rust graph can use node indices for identity and a separate simple-path iterator. The history also needs versions at a specific cut. | Index live slots outside shapes. A guarded scalar store can update one slot. Retain individual edge indices only for path readers. | Prove both slots scalar at the live owner. Check access and coverage first. Preserve immutable cuts and refuse stale borrows. | Limits depend on the encoded group. A wide fan-out can still exhaust a path reader. |
+| Reject rebuilding the graph and counting search steps as bytes. | Unrelated data can break a working reader. The remedy is hard to predict. | A Rust traversal limit bounds work. It cannot describe the length of an encoded result. | Whole-graph work per keystroke. Equivalent optimizations could change the cutoff. | Rebuilding can prove membership after an edge changes. Search exhaustion cannot establish loss of coverage. | A full traversal remains a useful cross-check. |
 | Reject a single preferred path or a truncated list. | A diagnostic silently omits a pinned or repeated occurrence. | A Rust spanning tree records one predecessor. It cannot enumerate aliases. | Lower output cost, plus a policy for choosing a path. | A partial result violates the promised pre-edit projection. Use owner IDs alone when sufficient. | One explicit gap lets an application reopen on a smaller authorized root. |
 | Reject rewriting incoming references on every scalar edit. | Same API and autocomplete, with less predictable latency on shared rows. | A Rust arena can resolve one current version by index. A copied handle alone cannot recover an earlier version. | Every alias becomes a store, even with paths off. Adds write barriers and cache traffic. | Only private, live copies could be rewritten. Changing a saved version breaks replay. | A live index trades space at admission for fewer writes. |
+
+### Editing an observed array
+
+The programming surface remains ordinary array methods plus one history reader. No extra mode, proxy or autocomplete choice is necessary. A replica must match by placement when it needs to distinguish a moved occurrence from a new one. Matching by row identity alone fails on duplicates.
+
+| Direction and decision | Ergonomics | Prior art including Rust | Optimized engine cost | Correctness and liveness | Other |
+| --- | --- | --- | --- | --- | --- |
+| **Update the changed range, follow incoming edges to prove membership and release lost nodes immediately.** | Existing aliases work. A pin and a search result can independently retain a row. | Rust arenas can give nodes stable handles. Like tracing from roots, a reverse walk needs a real root witness. An arena handle alone grants no lifetime. | Keep counts by parent outside object shapes and packed elements. Retain field indices only for paths. Check the live owner after reentry. | Link all destinations before testing removals in a clean publication. Check each visible prefix separately. No stale borrow revival. | Parent maps cost space even without paths. A difficult disconnection can inspect a large component. |
+| Reject recapturing the root for every edit. | Same calls, unpredictable latency when an unrelated panel grows. | A complete Rust graph walk is a useful test oracle. | Scans the entire graph and allocates temporary images on each edit. | Can prove reachability if it sees the right prefix. | Keep as an independent verification strategy. |
+| Reject counting incoming references alone. | Removing the last visible item can still log its later edits. | Rust `Rc` cycles survive without an external strong owner. Requiring callers to select weak edges changes the model. | Constant-time count changes per edge and unbounded retention for disconnected cycles. | A positive count cannot prove a path from this root. | Deferring collection to a later delivery misses reattachment boundaries. |
+| Reject walking all descendants of every removed occurrence first. | A pinned folder can make dismissing one result slow. | A forward Rust traversal finds the potentially detached set. It still needs incoming links to discover surviving roots. | Scans the shared subtree before checking the other parent. | Correct with an external reachability check and a complete mark pass. | A surviving parent can prove the entire subtree live much earlier. |
+| Reject requiring a tree, stable user keys or a second list wrapper. | Extra setup and autocomplete choices. A duplicate key can silently merge two occurrences. | Rust ownership can enforce trees where the data model allows them. Ordinary ECMAScript aliases already exist. | Simpler retirement at the cost of conversion, copies or indirection. | Excludes valid sharing and cycles. A key cannot authorize a write through an expired reference. | Splits the source model across UI and recording consumers. |
+
+### Descriptors on shifted occurrences
+
+| Direction and decision | Ergonomics | Prior art including Rust | Optimized engine cost | Correctness and liveness | Other |
+| --- | --- | --- | --- | --- | --- |
+| **Extend the existing splice through the last affected descriptor.** | One reversible operation, same fields in autocomplete. A retained placement may appear on both sides. | Rust `Vec::splice` expresses a range replacement. JavaScript additionally has per-index descriptors. | Compare attributes while checking moved storage. No added fields on homogeneous arrays. | Records the actual descriptor at each destination and preserves surviving placements. No extra language write. | Longer ranges count against the existing byte limit. |
+| Reject moving the source descriptor with the value. | Simple replay looks right until enumeration or a later write. | Rust vector slots have a uniform element type and no enumerable flag. | Smallest common payload. | Produces the wrong descriptor at a heterogeneous destination. | Cannot invert faithfully. |
+| Reject follow-up Sets or a parallel descriptor array. | Consumers must correlate a second sequence or interpret a second payload. | Rust can zip parallel sequences, with separate alignment and length invariants. | Can save bytes for distant, sparse boundaries. Adds another representation to validate. | Extra Sets invent observable intermediate versions. A side list could work with additional inverse rules. | Reserve a different encoding for a measured need. |
+| Reject always copying the entire suffix or ending coverage. | A routine shift can discard undo for the whole session. | Rust vector movement can be linear without retaining a second copy for a log. | Full retained suffix cost or a fresh baseline per mismatch. | A wide splice can be exact, but an avoidable gap loses representable edits. | Penalizes ordinary lists and small budgets. |
 
 ### Borrowing a history method
 
