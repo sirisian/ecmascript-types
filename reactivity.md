@@ -56,7 +56,7 @@ A renamed import, namespace reference, re-export or initialized lexical alias of
 | Parse | Existing syntax errors still apply, including a missing required initializer. |
 | Check | Check the containing unit and provable assignment and annotation errors normally. A current mutable value cannot prove a delayed branch dead. |
 | Execute the declaration | Check the actual decorator identity and shape. Capture the lexical activation, receiver and type parameters. Leave the initializer dormant. No reflection or constant publication forces it. |
-| Demand | Evaluate the initializer, check the result and cache the exact value or error until invalidation. A changing input can repair a failed check. |
+| Demand | Evaluate the initializer, check the result and cache the exact value or error until invalidation. A changing input can repair a failed check. A memo that depends on a live query can retain its previous result after validation. |
 
 Each read follows the innermost synchronous evaluation, including helpers, callbacks and a local generator step. A parent subscribes to a child outcome even if it catches an error. Each evaluation replaces its old inputs. Closing over a parameter or loop variable observes that activation. A live import follows its exporter, including a reference target change. A value exported by expression records one read. Missing names and uninitialized slots can become available later.
 
@@ -78,7 +78,7 @@ These are the call shapes for completion and documentation. Infer `T` from the s
 | `Changes.open(root, options?)` and `Changes.observe(root, sink, options?)` | [Exact history](#exact-history) reader and stop handle |
 | `isCycle(error)` | Accepts any value, returns `boolean` |
 
-Both registrations return before selection. Stop cancels initial or pending work and is safe to repeat. The host stages selections after the command and outer group finish. A write invalidates synchronously. Recheck each candidate before delivery and again after cleanup. Skip obsolete values and schedule a fresh pass. Compare with the last successful delivery using SameValue, including the signed-zero and NaN rules. Only selection collects. Calls to sinks, setup and releases are ordinary typed calls with exactly the arguments shown.
+Both registrations return before selection. One agent stages all requested owners in order, even if their registrations alternate between realms. Each selection and delivery runs in its owner’s realm. Errors reach the host after the batch. New requests wait for a later job. Stop cancels initial or pending work and is safe to repeat. The host stages selections after the command and outer group finish. A write invalidates synchronously. Recheck each candidate before delivery and again after cleanup. Skip obsolete values and schedule a fresh pass. Compare with the last successful delivery using SameValue, including the signed-zero and NaN rules. Only selection collects. Calls to sinks, setup and releases are ordinary typed calls with exactly the arguments shown.
 
 ```js
 let price: number = 10;
@@ -373,7 +373,7 @@ Use the [library signatures](examples/reactivity/view-types.rt.js) for the unifo
 
 | Expression on a view of T | Inference and required result | Work on a fresh demand |
 | --- | --- | --- |
-| `map(f)` | `f: (row: T) => U` produces a view of U | One call per required placement. A page can be pushed before projection. |
+| `map(f)` | `f: (row: T) => U` produces a view of U | A count or miss calls no mapper. An index, iterator step or page demands only the reached placements. |
 | `filter(f)` | `f: (row: T) => boolean` preserves T | Test candidates including those outside a later page. A negative answer can change. |
 | `window(start, width)` and `take(width)` | Preserve T. A callable start returns an exact non-negative position. | Direct slicing needs just the reached positions and bounds. |
 | `concat(...parts)` and `prepend(part)` | Arrays and views contribute a union of all element types. | Add checked segment counts. Read only reached rows from direct segments. |
@@ -426,13 +426,66 @@ With Opener pinned and history Reviewer, Opener, Editor, Reviewer, Owner, the fi
 
 Select Author and pin it. Promotion refills with Reviewer and Editor. Repeated mode keeps Author and Reviewer. Renaming Owner to Admin moves that catalog row first. Clearing history removes both shortcuts. Removing permission drops Reviewer everywhere. A missing ID consumes no slot and reappears on restoration. An invalid history insertion leaves the preceding selection intact. A duplicate hidden ID blocks both consumers until repair. The saved action must recheck current eligibility before committing.
 
+### What a read demands
+
+```js
+import { view } from "std:reactivity";
+
+const values: [].<uint8> = [7, 0];
+const labels = view(values).map(n => {
+    if (Number(n) === 0) throw "missing";
+    return String(n);
+});
+labels.length;             // 2
+labels.at(0);              // "7"
+labels.take(1).snapshot(); // ["7"]
+labels.at(2);              // undefined
+labels.at(-1);             // throws "missing"
+```
+
+A map preserves the count. The row conversion, argument check and mapper run when that row is needed. Breaking out of iteration skips the rest. A representable virtual count may exceed the maximum Array length. A point read can succeed even when a full snapshot throws `RangeError`. Counts, negative indexes and ranges use exact arithmetic before narrowing to a physical position. A global operation can still require more inputs. For instance, a duplicate key outside the displayed page invalidates an `indexBy` result.
+
 ### Identity, failure and cost
 
 The [playlist](examples/reactivity/src/playlist.rt.js) uses `lane.concat(lane)` for two passes. The first and second appearance of the same clip have different segment identities. A prepend to `[A,B]` appears at starts 0 and 3, sequentially. In `[A,B] + [C,D]`, prepending X and replacing D gives starts 0 and 4. Each offset uses current preceding lengths. Concatenation preserves input order. It does no merge. Empty segments can grow. Overwriting a slot keeps its placement, while a remove-and-insert supplies a new one even for the same object. A joined row includes both placements.
 
-A losing duplicate's key can change, and a miss can acquire a partner. Refresh those dependencies even when the visible sequence stays equal. An ordered reader gets no delta if the ordered placements and stored results are unchanged. An effect invalidated solely through unchanged queries can keep its prior frame. Independent reads still count. A direct snapshot always allocates. If a selector fails, discard its candidate, withhold stale controls, keep the recovery inputs and retry on a relevant change. Lose coverage on a hole or incompatible descriptor and demand a fresh baseline after repair. Closing the last reader releases the live index and contenders. No derived edit enters source history.
+A mapping owns the result for each occurrence it has evaluated while that input and the callback’s dependencies remain current. Reading through an overlapping window, starting a counter, closing an effect or pausing between commands preserves the same reference. The mapper can return an existing object or create one. In the second case editing the result changes that object. The source changes only through actual aliases. Value classes still copy by value.
 
-The interpreter caches callback outcomes by placement, shares unique indexes and can still rescan global input and rebuild ordering and lookup tables on refresh. It materializes global inputs within the Array limit. Its primitive-key buckets give fast common probes. A bucket of structural keys can require a linear equality scan. A production implementation can use rank trees, structural hashes and per-segment lengths while preserving these results. A bounded slice of a global order has different costs from a bounded source. No VM timing or memory improvement is assumed.
+```js
+const rows = [2, 1];
+const cards = view(rows).map(id => ({ id, expanded: false }));
+const index = cards.indexBy(card => card);
+const first = cards[0];
+first.expanded = true;
+index.has(index[0]);             // true, including with no active effect
+rows.reverse();
+cards.window(1, 1)[0] === first; // true
+cards.at(-1).expanded;           // true
+rows.splice(1, 1, 2);
+cards[1] === first;              // false, a new occurrence
+```
+
+`cards.concat(cards)` repeats existing results. Moving `map` after concatenation gives the mapper two separate occurrences. A fresh call to `snapshot()` always allocates a new outer Array. Keep stable application IDs for UI state that should survive replacing an occurrence.
+
+A losing duplicate's key can change, and a miss can acquire a partner. Refresh those dependencies even when the visible sequence stays equal. An ordered reader gets no delta if the ordered placements and stored results are unchanged. Before repeating a selector or memo initializer, validate the part it read. A full prefix of a composite picker can stay current when a remote segment grows. A unique index can change membership while its rows retain their order and identity. Track the count, membership, requested positions and independent field reads separately.
+
+```js
+const defaults = [{ id: 1 }], recent = [];
+const page = view(defaults).concat(recent).take(1);
+@memo const shown = page.snapshot();
+const initial = shown;
+recent.push({ id: 2 });
+shown === initial;           // true, even through a chain of memos
+page.snapshot() === initial; // false
+defaults.splice(0, 1, defaults[0]);
+shown === initial;           // false
+```
+
+A command can make a query invalid and immediately repair it. If nobody demanded that state, an unchanged result can still validate. If a demand actually threw, every affected reader must recheck even when the caller caught the error and the rows look unchanged again. A successful reselection still compares its result using `SameValue`. A caught error alone never triggers a second host report. Never use equality to bypass permission checks, restore a dead borrow or suppress an independently changed input.
+
+If a selector fails, discard its candidate, withhold stale controls, keep the recovery inputs and retry on a relevant change. Lose coverage on a hole or incompatible descriptor and demand a fresh baseline after repair. Closing the last reader releases the live index and contenders. No derived edit enters source history.
+
+A long-lived projection that creates mutable objects can retain one result per distinct occurrence visited. Stopping the last effect releases live cursor work and lookup tables. A surviving view can still reach its projected objects. Keep a short-lived mapping for transient UI state, or return a stable source reference when that is the intended identity. The interpreter maintains sparse identities for reached occurrences and releases invalidated outputs. It caches callback outcomes by placement, shares unique indexes and can still rescan global input and rebuild ordering and lookup tables on refresh. It materializes global inputs within the Array limit. Its primitive-key buckets give fast common probes. A bucket of structural keys can require a linear equality scan. A production implementation can use rank trees, structural hashes and per-segment lengths while preserving these results. A bounded slice of a global order has different costs from a bounded source. No VM timing or memory improvement is assumed.
 
 ### Design review
 
