@@ -105,6 +105,10 @@ class Circle extends Shape {
 
 What an instance inherits by the name is still found first, as a getter of the base is until the field shadows it. A store before the definition is checked against the type, and the definition replaces it.
 
+This applies inside the field's own initializer, including the first one. For example, `class A { x: uint8 = this.x + 1; }` gives each new instance an `x` of 1. A write of 300 through an alias during that initializer throws a RangeError.
+
+A base constructor can expose its receiver before returning another object or throwing. If a derived class never runs on that receiver, the pending fields of the derived class disappear when construction ends. Returning an object that another constructor is still initializing preserves that object's pending fields.
+
 ### Which kind of error is it?
 
 | Direction | Ergonomics | Prior art, including Rust | Correctness | Decision |

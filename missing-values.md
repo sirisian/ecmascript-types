@@ -21,6 +21,16 @@ function canBuy(user: User): boolean {
 
 The rule covers arithmetic, bitwise and shift operators, `<`, `<=`, `>` and `>=`, `++` and `--`, compound assignments, and an index in brackets. It also covers the numbers that a built-in function requires: the arguments of `Math`, the first argument of `splice`, `toSpliced`, `at` and `with`, and that of `charAt`, `charCodeAt`, `codePointAt`, `repeat`, `padStart` and `padEnd`.
 
+Optional chaining guards the receiver or method. The arguments still have to work when the call is taken. Spreads count where their elements land.
+
+```js
+function remove(xs: [].<uint8> | undefined, i: number | undefined) {
+  // xs?.splice(i, 1);        // StaticTypeError when i may be missing
+  // xs?.splice(...[i], 1);   // the same first position
+  if (i !== undefined) xs?.splice(i, 1);
+}
+```
+
 These stay as they are:
 
 - A declared operator that takes the value. It is looked for first, and its operand is an argument.

@@ -14,7 +14,7 @@ function plugin(id: string): string {
 }
 ```
 
-That is so for `indexOf`, `lastIndexOf`, `findIndex` and `findLastIndex` of an array, a tuple, a window or a `Uint8Array` and its kind, and for `indexOf`, `lastIndexOf` and `search` of a String. Everywhere else a miss is -1, as it always was. Typed code is [checked code](README.md#checked-code): a function, a class or a file that uses syntax of this proposal, with everything inside it.
+That is so for `indexOf`, `lastIndexOf`, `findIndex` and `findLastIndex` of an array, a tuple, a window or a `Uint8Array` and its kind, and for `indexOf`, `lastIndexOf` and `search` of a String, and for `RegExp.prototype[Symbol.search]`. A caller outside typed code still sees -1. Typed code is [checked code](README.md#checked-code): a function, a class or a file that uses syntax of this proposal, with everything inside it.
 
 What decides is the code that calls, and not the container. A plain library function gets -1 from a `[].<User>` as from any other array, so its test for -1 stays right. A typed function gets `undefined` from a plain array too.
 
@@ -35,6 +35,8 @@ function removeAny(xs, v: any): void {
 ```
 
 A built-in that calls a search for the program passes on who asked. `users.indexOf.call(users, u)`, `Reflect.apply`, a bound function and `keys.map(names.indexOf, names)` agree with a direct call.
+
+A test for -1 follows the result through `call`, `apply`, `Reflect.apply` and a bound function. This includes calls through an alias or a computed name, even if the result is explicitly declared `number | undefined`. A test of the array returned by `map` says nothing about its callback's return values. An implicit getter call in plain JavaScript keeps plain behavior even when typed code calls the enclosing function.
 
 ## What does a search give when it finds nothing?
 
