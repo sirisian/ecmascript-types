@@ -128,6 +128,29 @@ This correction isolates temporary recursion evidence. It does not establish tra
 
 Computed module checking follows the ordinary module evaluation order and completes before the candidate module body. Parsing and linking retain their earlier judgments. Asynchronous dependencies can delay this boundary even when the candidate has no top-level `await`. A failure rejects the module through the ordinary module rejection paths, preserves effects already produced by dependencies, and prevents dependent bodies from starting. The specification's `sec-module-type-checking-order` and `EvaluateModuleBodyWithTypeChecking` identify the synchronous and asynchronous entry points. This supersedes the conflicting statement that all computed type checking finishes before any module in a graph evaluates.
 
+What an import gives isn't known while its module is parsed. A type error is reported then only where no import can decide it. A top-level item that mentions an import, or a declaration that depends on one, is judged once the module is linked, before anything runs. These two functions depend on what `fail` and `open` return:
+
+```js
+import { fail, open } from './files.js'; // fail(message: string): never, and open(): File
+
+let log: File | null = null;
+function nameOf(user: string | null): string {
+  if (user === null) fail('no user');
+  return user;
+}
+function logFile(): File {
+  if (log === null) log = open();
+  return log;
+}
+```
+
+| Direction | Ergonomics | Prior art | Performance | Correctness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Judge what the source text shows alone | Both functions are refused, although they are right. The same code compiles in one file. | None. Rust resolves every name of a crate before it checks a body. | One pass over the module. | Calls an unknown result a wrong one. | **Rejected.** |
+| Wait for a list of forms, such as a call that may not return | Helps for the forms listed. A store, a getter or a variance is refused until it is listed too. | None. | A test at each form. | Right only as far as the list goes. | **Rejected.** |
+| Hold every error of a module that imports anything | No wrong error, and none at all while a file is read alone. | TypeScript reports the types of a file with those that it imports. | One more pass where there are errors. | Right. | Rejected, since an error that needs no import can be reported at once. |
+| Hold the errors of the items that depend on an import | No wrong error. An item that depends on no import is judged at once. | As Rust's queries, which record what an answer has read. | The names of each item, read only where there are errors. | Right, since what an import gives reaches a judgment through a name. | **Selected.** |
+
 The checking pass is a logical obligation, not a mandated number of physical AST traversals. A cache or earlier internal computation must preserve inputs, acceptance, failure timing and effects. It cannot report success while evaluation remains pending or move a required pre-body error into execution.
 
 In a cycle, preparation that requires an uninitialized imported binding fails at the candidate module's pre-body boundary with the existing type-evaluation diagnostic. The actual resolved binding matters, including through a re-export. This creates no implicit retry, cycle-wide scheduler, fallback type or reference lifetime extension. Explicit generic deferral and genuinely runtime-dependent checks keep their existing rules. This scheduling decision does not itself complete every imported-builder or declaration-preparation implementation path.

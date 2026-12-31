@@ -327,7 +327,7 @@ export function mapElements(T: type, f): type {        // the homomorphic siblin
 
 A deferred indexed access keeps its formation obligation through generic aliases and nested types. Once its operands are closed, a missing property is a type error at that application even if the containing declaration is unused. For `type V<T: type> = T["absent"]`, applying `V.<{ x: uint8 }>` fails just as the direct projection does. Failure does not turn into `any`, `never` or unknown information; a still-open projection remains deferred.
 
-`keyof` is a built-in, and `type keyof T` reaches it from expression position over a type object held in a variable, so the operator is the only spelling and there is no reflective reimplementation to keep in step with it. What `keyof` means on unions and intersections follows TypeScript: keys of a union are the *common* keys, keys of an intersection are the union of keys.
+`keyof` is a built-in, and `type keyof T` reaches it from expression position over a type object held in a variable, so the operator is the only spelling and there is no reflective reimplementation to keep in step with it. What `keyof` means on unions and intersections follows TypeScript: keys of a union are the *common* keys, keys of an intersection are the union of keys. The order of a union's members makes no difference: `'a'` is a key of `{ [key: string]: T } | { a: T }`, whichever of the two is written first. `keyof any` is the type of all keys, `string | symbol | uint32`, and `any[K]` is `any`. So `pluck(value, 'name')` for a `value` of `any` compiles, and is judged when it runs.
 
 ```ts
 // TypeScript
@@ -1123,7 +1123,7 @@ For `Partial` the explicit inverse is the kit's own `required`; for a bespoke bu
 
 One correction this rung pins down for R8: `Reflect.matchType` patterns must be *structural* — nodes and slots. A deferred opaque application like `partial(⟨slot⟩)` is not a legal pattern, because evaluating a builder against an unbound slot is exactly the inversion nobody can perform. An "inverse via matchType" is therefore always written against the *shape the builder produces* (optional properties, a wrapped element, a tagged member), never against the builder application itself.
 
-**Rung 2: trial specialization over closed candidate sets (an inference rule, no syntax).** When a generic parameter appears *only* under deferred applications, ordinary inference has nothing to bind it from — but if its constraint denotes a *closed, finite* set of types, the engine does not need inversion at all. It can evaluate forward per candidate. `sealed` classes already make such sets first-class (the direct-subclass set is fixed when the declaring module finishes evaluating), and a union constraint or an `enum`-of-types is the same thing spelled structurally:
+**Rung 2: trial specialization over closed candidate sets (an inference rule, no syntax).** When a generic parameter appears *only* under deferred applications, ordinary inference has nothing to bind it from — but if its constraint denotes a *closed, finite* set of types, the engine does not need inversion at all. It can evaluate forward per candidate. `sealed` classes already make such sets first-class (the file that declares one fixes the set of its direct subclasses), and a union constraint or an `enum`-of-types is the same thing spelled structurally:
 
 ```js
 sealed class Shape { }

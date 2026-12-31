@@ -81,7 +81,7 @@ export default function jsx(stream: TokenStream, context: Reflect.Block): [].<To
     : String(stream);
   const open = text.indexOf('{');
   const close = text.lastIndexOf('}');
-  if (open < 0 || close < open) { throw new SyntaxError('a jsx region is a block'); }
+  if (open === undefined || close === undefined || close < open) { throw new SyntaxError('a jsx region is a block'); }
   const out = new Out(stream, span, text);
   const nodes = new Scanner(text, open + 1, close, out).scanRegion();
   return out.emitRegion(nodes);
@@ -119,7 +119,7 @@ class Scanner {
       }
       if (this.at('/*')) {
         const close = this.text.indexOf('*/', this.i + 2);
-        this.i = close < 0 ? this.end : close + 2;
+        this.i = close === undefined ? this.end : close + 2;
         continue;
       }
       return;
@@ -167,9 +167,8 @@ class Scanner {
       if (c === '/' && (this.text[i + 1] === '/' || this.text[i + 1] === '*')) {
         // A comment inside a statement run is fine - it is the engine's to skip -
         // but one that STARTS a run is not, and `ws` has already handled that.
-        i = this.text[i + 1] === '/'
-          ? (this.text.indexOf('\n', i) < 0 ? this.end : this.text.indexOf('\n', i))
-          : (this.text.indexOf('*/', i + 2) < 0 ? this.end : this.text.indexOf('*/', i + 2) + 2);
+        const close = this.text[i + 1] === '/' ? this.text.indexOf('\n', i) : this.text.indexOf('*/', i + 2);
+        i = close === undefined ? this.end : this.text[i + 1] === '/' ? close : close + 2;
         continue;
       }
       if (depth === 0 && c === ';') { return i + 1; }

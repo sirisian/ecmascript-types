@@ -236,9 +236,9 @@ The guarantee covers a member named by a ```{ ... }``` TYPE as much as one named
 
 ```[p1, p2, ..., ...let rest]``` obtains an iterator from the subject and matches elements positionally. Iteration rather than an array test is what lets the form reach everything array-shaped in this proposal: a ```[N].<T>``` need not be an Array exotic object, a tuple [composite](composites.md) is iterable by kind rather than by prototype, and a typed view answers no array predicate at all. A pattern that meant `Array.isArray` would match the one shape that needed it least. Without a rest element the pattern requires the iterator to be exhausted at the pattern's length: ```[let a, let b]``` matches exactly two. With ```...let rest``` the remainder is collected into an array. Iteration results are memoized per match evaluation, so alternatives over array patterns of different lengths pull each element once.
 
-Element positions type from the selected iteration contract, using the same static iteration contribution as value spreads. A declared iterator protocol can supply a yielded element type; a guaranteed sequence supplies the type at each position. An immutable tuple Composite supplies its fixed element sequence. A mutable array or tuple's indexed storage does not constrain a replaceable `Symbol.iterator`, so its stored element types and extent alone establish neither yielded types nor a yielded count. Unknown iteration leaves an unannotated pattern binding's type unknown; an explicit annotation such as ```let x: uint8``` still tests and narrows the yielded value. A rest binding collects the remaining yielded values, with their type known only to the extent the iteration contract establishes it.
+Element positions type from the selected iteration contract, using the same static iteration contribution as value spreads. A declared iterator protocol can supply a yielded element type; a guaranteed sequence supplies the type at each position. An immutable tuple Composite supplies its fixed element sequence. A mutable array or tuple's indexed storage does not constrain a replaceable `Symbol.iterator`, so its stored element types and extent alone establish neither yielded types nor a yielded count. They type a name like the ```b``` of ```when [let a, let b]``` [without proof](spreads-and-patterns.md), and no pattern is called impossible because of them. Unknown iteration leaves an unannotated pattern binding's type unknown; an explicit annotation such as ```let x: uint8``` still tests and narrows the yielded value. A rest binding collects the remaining yielded values, with their type known only to the extent the iteration contract establishes it.
 
-The pattern still consumes and memoizes the selected iterator, performs its length test, and fails to match when that test or a sub-pattern fails. Those operations retain their effects and ordering. Matching a length does not convert a mutable array into a fixed-length array type, and testing yielded values does not change the types of its indexed storage. For example, a tuple storing a String can have an iterator yielding a ```uint8```: its unannotated pattern element must not inherit ```string``` from the stored slot. The later use of a yielded value at a typed boundary retains a runtime check whenever the iteration contract did not prove its type.
+The pattern still consumes and memoizes the selected iterator, performs its length test, and fails to match when that test or a sub-pattern fails. Those operations retain their effects and ordering. Matching a length does not convert a mutable array into a fixed-length array type, and testing yielded values does not change the types of its indexed storage. For example, a tuple storing a String can have an iterator yielding a ```uint8```: no pattern at that position is refused because the stored slot is a ```string```. The later use of a yielded value at a typed boundary retains a runtime check whenever the iteration contract did not prove its type.
 
 ### Range patterns
 
@@ -325,7 +325,16 @@ Each arm narrows the subject to what its pattern established, through the same m
 
 **Every ```match``` must be exhaustive**, and it is a compile-time TypeError when it is not. A ```match all``` is the exception: no arm need match there, since its value is the list of those that did and an empty list is an answer. A ```match``` is exhaustive when it has an unguarded catch-all clause - ```default```, ```_```, or an unannotated binding - when its subject's type is *closed* and every case of it is covered, or when its unguarded patterns leave nothing of the subject's type, as ```when 1``` leaves nothing of a subject whose type is the literal ```1``` and ```when P``` nothing of a ```P```. A subject of unknown type is not judged; the runtime TypeError is its backstop, as everywhere the checker cannot see. The consequence is the one worth stating plainly: a ```match``` whose subject holds a value of its static type never throws for want of a clause, so the runtime TypeError the previous section describes is unreachable from typed code, and the analysis is what makes it so. The closed-subject half is the ```switch``` rule extended to what patterns can prove. The closed subjects are: an enum; a sealed class, covered by covering its direct subclasses and itself where instantiable; ```boolean```, covered by ```true``` and ```false```; ```null``` and ```undefined```; a union of two or more members each of which is one of these, an object type, a tuple type, or a [composite](composites.md) type, covered by covering every member; a [dependent record type](dependentrecordtypes.md) whose ```where``` chain discriminates on one member against a closed set of constants, which denotes such a union and is covered by covering it; and an intersection one of whose members is a union, which distributes into one - ```(FloatType | IntType) & Shared``` has the two cases a reader sees in it, and an arm naming ```FloatType``` covers ```FloatType & Shared```.
 
-The last two are *derived* forms, and derived for this check alone: neither changes what the type is. ```Reflect.typeOf``` reports the dependent record type and the intersection, identity and interning are untouched, and assignability compares against the type as written. All they change is that the checker sees the cases the reader sees, which is the whole job of the check. An arm covers a member when its unguarded pattern provably matches every value of it: a type pattern naming the member or a supertype, an enumerator constant for that enumerator, a binding, an object pattern whose every sub-pattern covers the member's corresponding field, or an array pattern whose length and sub-patterns cover a guaranteed sequence from the member's iteration contract - the subsumption the impossible-test rule already computes, run in the other direction - and a guard forfeits the arm's contribution, since the checker does not evaluate guards. That is what checks the opening example, a union of object types discriminated by a field, and what makes ```Node | null``` - the shape every ```tryParse``` in this proposal returns - exhaustive from ```when null:``` plus the subclass arms, with no ```default``` standing in for the case the types already name.
+The last two are *derived* forms, and derived for this check alone: neither changes what the type is. ```Reflect.typeOf``` reports the dependent record type and the intersection, identity and interning are untouched, and assignability compares against the type as written. All they change is that the checker sees the cases the reader sees, which is the whole job of the check. An arm covers a member when its unguarded pattern provably matches every value of it: a type pattern naming the member or a supertype, an enumerator constant for that enumerator, a binding, an object pattern whose every sub-pattern covers the member's corresponding field, a type name with members beside it, such as ```Num { let value }```, where both the name and the members do, an array pattern whose length and sub-patterns cover the positions of a tuple, or a guaranteed sequence from the iteration contract of another member - the subsumption the impossible-test rule already computes, run in the other direction - and a guard forfeits the arm's contribution, since the checker does not evaluate guards. That is what checks the opening example, a union of object types discriminated by a field, and what makes ```Node | null``` - the shape every ```tryParse``` in this proposal returns - exhaustive from ```when null:``` plus the subclass arms, with no ```default``` standing in for the case the types already name.
+
+How an arm is written makes no difference. ```{ tag: 'some', let value }``` counts like ```{ tag: 'some', value: uint8 }```, and ```[let a, let b]``` covers a ```[uint8, string]```. What keeps an arm from covering is a member that the case declares optional, a sub-pattern that tests for one value, or a guard. An object that lost a member since, or a tuple whose iterator was replaced, no longer has its declared shape: it matches no arm, and the ```match``` throws its TypeError.
+
+| Direction: when does an arm cover a case? | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| **When every value that the type declares matches it, however the arm is written. The TypeError at the end is left for a value that no longer has its declared shape** | An arm does what it says, and the message names only what is really missing | Rust, where a struct pattern that binds each field [can't fail](https://doc.rust-lang.org/reference/patterns.html). Java counts a record pattern in the same way, and C# a [property pattern](https://learn.microsoft.com/dotnet/csharp/language-reference/operators/switch-expression) with ```var``` | None. The throw at the end is there anyway | One rule for object patterns, for a type name with members and for tuples | **Chosen.** |
+| Object patterns count, and a type name with members and a tuple pattern don't | ```when Num``` works and ```when Num { let value }``` asks for a ```default``` | None found | None | Contradicts the examples of this document | Rejected. |
+| Only what can't change after the test: members of a typed class, and composites | A union of object types asks for a ```default``` | None found | None | Sound without the TypeError | Rejected, as runner-up. |
+| No check: a value that matches nothing throws | Nothing to satisfy, and a new case is found when it runs | The TC39 [pattern matching proposal](https://github.com/tc39/proposal-pattern-matching) | None | Gives up what makes ```match``` worth having | Rejected. |
 
 Two subjects stay deliberately outside the check. A *lone* object or tuple type is not checked, absent a qualifying ```where``` chain - a subset pattern is the point of matching on one, and a partial ```match``` over an event object is a program, not an oversight - which is why the union rule asks for two members; totality over one structural type is otherwise what ```is``` and an ```if``` are for. And a union containing string or number *literal-type* members is not checked, for the reason the README gives ```switch```: a closed set of strings that wants the check is an ```enum``` over ```string```, and this document keeps that decision rather than reopening it with a second exhaustiveness regime. Literal types remain patterns and remain discriminants inside object members; they do not become an enumerable subject by appearing in a union.
 
@@ -361,7 +370,70 @@ if (response is { status: 200, let body }) {
 while (input is not '') { ... }       // subtraction-narrowed in the loop body
 ```
 
-Bindings from an ```is``` pattern scope to where the test being true implies they matched: the consequent of the ```if```, the right of ```&&```, the loop body - the narrowing positions the README already enumerates for boolean tests. In a position where truth implies nothing, the bindings do not exist. ```is``` with a pattern is the one-arm ```match```, and the equivalence is exact: ```subject is P``` matches, binds, and narrows precisely as ```when P``` would.
+Bindings from an ```is``` pattern scope to where the test being true implies they matched: the consequent of the ```if```, the right of ```&&```, the loop body - the narrowing positions the README already enumerates for boolean tests - and the statements after a guard. In a position where truth implies nothing, the bindings do not exist. ```is``` with a pattern is the one-arm ```match```, and the equivalence is exact: ```subject is P``` matches, binds, and narrows precisely as ```when P``` would.
+
+### A pattern's name and `var`
+
+A ```var``` can't reuse a name that a pattern binds around it:
+
+```js
+if (v is let a) { var a = 2; }                // a Syntax Error
+match (v) { when let a: { var a = 2; a; } }   // the same
+if (v is let a) { let a = 2; }                // allowed: the inner a shadows the outer one
+```
+
+The ```var``` belongs to the function, so without this rule the store would go to the pattern's name while the function's own ```a``` stays ```undefined```, and after an ```is``` it could only throw.
+
+| Must hold | Write to the pattern's name | Write to the function's variable | Syntax Error | Allow it where the name can be assigned |
+| --- | --- | --- | --- | --- |
+| No line that can only throw loads | No | Yes | Yes | Yes |
+| A store and the next read mean the same variable | Yes | No | Yes | Yes |
+| ```is``` and ```match``` follow one rule | No | Yes | Yes | No |
+| The function's own variable never stays ```undefined``` by surprise | No | Yes | Yes | No |
+
+| Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness | Other | Decision |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Make it a Syntax Error** | Reported where the second name is written | JavaScript refuses ```for (let a of x) { var a; }``` and a ```var``` that crosses a ```let```. Java refuses the same reuse. Rust has no ```var```, and its ```let``` may shadow | The parser already makes this check for ```let``` | A pattern binding is a lexical binding, so the existing rule fits | No existing code can depend on it | **Chosen** |
+| Allow it and write to the pattern's name | Fails when it runs, or leaves a second variable ```undefined``` | JavaScript allows it for ```catch (e) { var e; }```, for old code | One check at each store | Two variables of one name in one function | - | Rejected |
+| Write to the function's variable | Works, and the pattern's name keeps its value | None found | As the first | A store and a read on the next line would mean different variables | - | Rejected |
+| Allow it where the name can be assigned | Depends on ```let``` or ```const``` in the pattern, and never works for ```is``` | None found | As the first | Two rules for one form | - | Rejected |
+
+### Names after a guard
+
+A guard sends the values that don't fit away and goes on with the rest. The names that its pattern binds are there for the rest of the block:
+
+```js
+function half(v: any): uint8 {
+  if (!(v is let n: uint8)) { return 0; }
+  return n / 2;                       // n is a uint8 here
+}
+
+let v = read();
+while (!(v is let n: uint8)) { v = read(); }
+console.log(n);
+```
+
+A test leaves its names to the statements after it where nothing else can arrive there: after an ```if``` whose other branch ends in ```return```, ```throw```, ```break``` or ```continue```, and after a loop that only its test can end. The name then belongs to the block, as a ```const``` in that place would. A second declaration of it in the block is a Syntax Error, reading it earlier throws a ReferenceError, and it can't be assigned.
+
+Only the syntax counts, so a reader, and plain JavaScript, can tell which names exist without knowing a type. A call of a function that never returns doesn't make a guard, and neither does a ```switch``` that covers an enum without a ```default```. A ```break``` out of a labelled ```if``` arrives right behind it, so it doesn't either.
+
+A rule for these names has to hold up to five things:
+
+| Must hold | Inside only | After a guard, by syntax | After a guard, by the checker | The enclosing block | A form ```let ... else``` |
+| --- | --- | --- | --- | --- | --- |
+| The guard above works | No | Yes | Yes | Yes | With new syntax |
+| A reader can find a name's scope without knowing any types | Yes | Yes | No | Yes | Yes |
+| Plain and checked code agree | Yes | Yes | No | Yes | Yes |
+| Two tests in a row can bind the same name | Yes | Yes | Yes | No | Yes |
+| A name whose test failed can't be read | Yes | Yes | Yes | Only when it runs, in plain code | Yes |
+
+| Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness | Other | Decision |
+| --- | --- | --- | --- | --- | --- | --- |
+| **After a test whose other branch ends in ```return```, ```throw```, ```break``` or ```continue```, and after a loop that only its test can end** | A guard works as people write it. A second guard for the same name in one block is a Syntax Error that says why | [Java 16](https://openjdk.org/jeps/394) has this rule, loops included, and turned the enclosing block down because a second test couldn't reuse the name. A ```break``` out of a labelled ```if``` was [closed later](https://bugs.openjdk.org/browse/JDK-8305701) | The parser settles it. One more slot in the block | A scope that no type can change | A name read before the test throws, as any ```let``` does | **Chosen** |
+| Only inside the test's branch | The body moves into the ```if```, or ```const n = v``` repeats the name | None close | Nothing to do | Narrowing ```v``` itself works after the guard, so its name would be the exception | - | Rejected |
+| After a test whose other branch the checker knows can't complete | The same, and also after ```fail()``` with ```fail(): never``` | None found | As above | Whether a name exists would depend on the type of a call, and plain code would differ | - | Rejected |
+| Always, in the enclosing block | Works after every guard. Two tests that both bind ```n``` clash | TC39's [pattern matching](https://github.com/tc39/proposal-pattern-matching) does this, with a ReferenceError for a name whose test failed. [C#](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/patterns) does it with a compile error | One slot for each name in the block | A failed test leaves a name that exists and can't be read | Worth another look if the other proposal advances | Rejected, as runner-up |
+| A new form, ```let n: uint8 = v else return 0;``` | Clear, and one more thing to learn | Rust's ```let ... else```, Swift's ```guard let``` | As above | Sound | Could be added later beside the chosen rule | Rejected for now |
 
 ## What the Rest of the Proposal Provides
 
@@ -402,5 +474,5 @@ Stated because they were found, not designed:
 
 - **No negation types.** ```not``` and arm-failure narrow only what subtraction can represent - union members, sealed subclasses, literals, ```null```. A failed structural pattern narrows nothing, so ```default``` below ```when { let x }:``` still sees a subject that may have ```x```. Recording "lacks a member" would be a new kind of type, and no other feature here has needed one; the guard ```if (!('x' in v))``` is the workaround and is honest about being a runtime fact.
 - **Array length does not narrow.** ```[let a, let b]``` tests length 2 and types the elements, but cannot retype a ```[].<uint8>``` as ```[2].<uint8>```, because those are distinct types with distinct values, not one type at two levels of knowledge. Code that wants a length-indexed type constructs one; a pattern only proves things a value's own type can express.
-- **Literal-union exhaustiveness stays declined.** A ```match``` over ```'a' | 'b'``` needs a ```default``` however plainly the arms cover it. This is the standing decision restated, and the pressure a pattern language puts on it is real and is the strongest argument the enum-over-string form has ever had; if that decision is ever revisited, this document inherits the answer without changing.
+- **A union of literals doesn't drive ```switch``` exhaustiveness.** That stays reserved to enums and sealed classes, so a ```switch``` over ```'a' | 'b'``` is never told that a case is missing. Every ```match``` has to be exhaustive whatever its subject is, and a union of literals gets the ordinary answer there: arms for ```'a'``` and ```'b'``` leave nothing, so they need no ```default``` and a ```default``` after them is unreachable, while a ```match``` with an arm for ```'a'``` alone needs one. An enum over ```string``` is still the form to declare when a ```switch``` should be checked too.
 - **Where-clause knowledge flows one way.** A type pattern naming a dependent record type runs its predicates; a structural pattern that happens to establish what a ```where``` clause would conclude - matching ```{ creditCard: let c }``` against ```Payment``` - narrows by the built-in field correspondences of [dependent record types](dependentrecordtypes.md) and no further. Patterns evaluate types' predicates; they do not prove new consequences from them. The exhaustiveness check reads a ```where``` chain in exactly one shape, the discriminating chain that denotes a union, and that reading is a syntactic normalization stated with the types rather than reasoning performed here.

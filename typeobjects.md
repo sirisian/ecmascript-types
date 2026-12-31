@@ -154,7 +154,9 @@ float32x4.family;  // 'vector'
 
 Three spellings are worth separating, because their names suggest otherwise. ```boolean``` is the ordinary two-valued type and its family is ```'boolean'```. ```boolean1``` is a one-bit unsigned integer, so its family is ```'integer'``` and it has a ```min``` of 0 and a ```max``` of 1. ```boolean8``` and the wider forms are bit vectors — ```boolean8``` is ```vector.<boolean1, 8>``` — so their family is ```'vector'```.
 
-A class reports ```'class'```, which names the family and not the declaration: a nominal type stays opaque, and nothing about its fields, its name, or its shape follows from asking. A type carrying metadata reports the family of what it parameterizes, so a ```float32.<{ m: 1 }>``` is a ```'float'``` — the parameterization refines the type rather than replacing it, which is the same reason ```m instanceof float32``` holds.
+Every other type has a family too: ```'number'```, ```'symbol'```, ```'null'```, ```'undefined'```, ```'object'``` (an object type included), ```'array'```, ```'tuple'```, ```'function'```, ```'union'``` and ```'reference'```.
+
+A class reports ```'class'```, which names the family and not the declaration: a nominal type stays opaque, and nothing about its fields, its name, or its shape follows from asking. A class can have a static member named ```family``` of its own, which ```Cat.family``` then reads; [a value typed `type` still answers for the type](memorylayout.md#on-a-class). A type carrying metadata reports the family of what it parameterizes, so a ```float32.<{ m: 1 }>``` is a ```'float'``` — the parameterization refines the type rather than replacing it, which is the same reason ```m instanceof float32``` holds.
 
 The point of the member is that a walker dispatches on it instead of keeping a list. Together with ```min``` and ```max``` it is the whole of leaf handling for something like a JSON Schema emitter:
 

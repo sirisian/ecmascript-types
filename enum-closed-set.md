@@ -33,7 +33,7 @@ The read is judged where its key is established: a written name, a literal, a co
 
 An index is a position. On `enum Sparse: uint8 { A = 10, B = 20 }`, `Sparse[10]` asks for an eleventh enumerator, and `Sparse(10)` finds `Sparse.A` by its value. The message says so, since this is the slip a reader of the declaration makes.
 
-The receiver has to be the enum: its own name, an import of it under any name, or a member of a module namespace. A name that something assigns and a decorated declaration are left alone. A member that a program adds to `Object.prototype` is read through a receiver of type `any`, as it is called through one.
+The receiver has to be the enum: its own name, or an import, a copy in a `const` or a member that can't change, as [Which declaration does an expression stand for?](denoted-declarations.md) says. A name that something assigns and a decorated declaration are left alone. A member that a program adds to `Object.prototype` is read through a receiver of type `any`, as it is called through one.
 
 A read of an imported enum is reported when the modules are linked, before any of them runs. A conversion needs the enumerators' values, so it is reported after the exporting module has run and before the importing one does.
 
@@ -62,6 +62,35 @@ Where all the values the operand can have are known, so is the answer. They are 
 | **When every possible value of the operand is known and none is an enumerator's** | Only a conversion that cannot succeed is refused. | TypeScript 2322 refuses `const c: Color = 7`. | An accepted constant conversion can be replaced by its enumerator. | The checker takes the steps the conversion takes when it runs, so the two cannot disagree. | **Chosen.** |
 | Unless the operand is proved to be an enumerator's value | Every `Color(id)` needs a test or a cast first. | Rust E0605 refuses `7u8 as Color` whatever the value. | Same as the chosen direction. | `Color(n)` is the deliberate, validated step, and this removes it. | Rejected. |
 | It yields `undefined` in place of throwing | Every caller has to test the result. | Swift's `Color(rawValue: 7)` is `nil`, and Rust's `TryFrom` gives a `Result`. | Every use carries the test. | Changes what a conversion to an enum does. | Rejected. |
+
+## A `switch` over a value that may be missing
+
+```js
+function paint(c: Color | null): string {
+  switch (c) {
+    case Color.Red: return 'red';
+    case Color.Green: return 'green';
+    case null: return 'none';       // without it: TypeError, "null" is missing
+  }                                 // nothing is left, so no `return` has to follow
+}
+```
+
+An optional field, a parameter with `?` and `Map.get` all give such a value. `null` and `undefined` are then cases like the enumerators, for `switch` as they are for `match`. `default: break;` says that nothing is to be done for the rest.
+
+| Must hold | Every enumerator, and the missing value | Every enumerator | Nothing, but labels for all of them count as covered | Nothing |
+| --- | --- | --- | --- | --- |
+| Adding an enumerator surfaces the `switch` over an optional one too | Yes | Yes | No | No |
+| A forgotten `case null` is found | Yes | No | Where a result depends on it | Where a result depends on it |
+| Labels for every value need no `default` and no `return` after them | Yes | Yes | Yes | No |
+| `switch` and `match` ask for the same cases | Yes | No | No | No |
+| Making a field optional never turns the check off | Yes | Yes | No | No |
+
+| Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| **Every enumerator, and `null` or `undefined` where the type has it** | One more line, and the message names what is missing | Rust's `match` over an `Option<Color>` needs a `None`. [Kotlin](https://kotlinlang.org/docs/compatibility-guide-17.html) asks for a `null` branch, in a statement too. Java throws where a `case null` is missing | One more entry in the jump table | The type says which values there are. An operator asks for the same test ([Values that may be missing](missing-values.md)) | **Chosen.** |
+| Every enumerator. The missing value is optional | A missing value runs no clause, and nothing says so | None found | The same | Knows of a case and stays silent | Rejected. |
+| Nothing is asked for, but labels for all of them count as covered | A function that returns a value is checked, and one that doesn't isn't | TypeScript | The same | The same `switch` is checked or not by what stands around it | Rejected, as runner-up. |
+| Nothing. A union with `null` is no enum | The labels above still need a `return` after them, which never runs | None found | The same | One `?` turns the check off | Rejected. |
 
 ## Updating and deleting
 

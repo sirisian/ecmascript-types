@@ -1,6 +1,6 @@
 # Lazy range mapping and filtering
 
-`map` and `filter` forward to a fresh numeric iterator and return helper-bearing synchronous iterators. Use the item contribution `I` from [range-iterator-results.md](range-iterator-results.md), not the endpoint domain `T`. Mapping supplies `(value: I, index: uint64)` to its callback and yields the callback's inferred result `U`. Filtering requires a Boolean callback with those inputs and keeps `I`. Both helpers complete with `undefined`; their optional `next` input is `any`. Self-iteration has the same protocol arguments. Reading `.next().value` therefore includes exhaustion.
+`map` and `filter` forward to a fresh numeric iterator and return helper-bearing synchronous iterators. Use the item contribution `I` from [range-iterator-results.md](range-iterator-results.md), not the endpoint domain `T`. Mapping supplies `(value: I, index: number)` to its callback and yields the callback's inferred result `U`. Filtering requires a Boolean callback with those inputs and keeps `I`. Both helpers complete with `undefined`; their optional `next` input is `any`. Self-iteration has the same protocol arguments. Reading `.next().value` therefore includes exhaustion.
 
 These are normal-result contracts, not guarantees of successful acquisition, callback completion, or eventual termination. Creation does not invoke the callback. Traversal invokes it on demand; filtering can consume multiple source items before yielding. The mapper's returned Promise is an item, not an instruction to await it. These rules add no narrowing-predicate inference to `filter`.
 
@@ -17,7 +17,7 @@ Rust's `filter` predicate receives `&Item`, whereas these numeric callbacks rece
 
 ## Inferring the mapper without a circular obligation
 
-A fresh callback literal can infer a callee-owned output parameter after adopting already established input positions. For a single callback signature `(I, uint64) => U` with an unbound result parameter `U`, first establish the inputs, infer the body result, then bind `U` and apply ordinary argument and result obligations. Do not demand that an identity body of type `I` already satisfy unresolved `U`. A written callback annotation still takes precedence. An existing callback contributes its established signature; passing it does not retroactively annotate it. An explicit `any` result stays gradual.
+A fresh callback literal can infer a callee-owned output parameter after adopting already established input positions. For a single callback signature `(I, number) => U` with an unbound result parameter `U`, first establish the inputs, infer the body result, then bind `U` and apply ordinary argument and result obligations. Do not demand that an identity body of type `I` already satisfy unresolved `U`. A written callback annotation still takes precedence. An existing callback contributes its established signature; passing it does not retroactively annotate it. An explicit `any` result stays gradual.
 
 | Direction | Ergonomics / autocomplete / wrong guesses | Prior art | Real-engine performance | Correctness / reference liveness | Other / decision |
 |---|---|---|---|---|---|

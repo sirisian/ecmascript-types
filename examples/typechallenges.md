@@ -2111,7 +2111,7 @@ type Fill<
 
 ```js
 // Builder
-function fill(T: type, N: type, start: uint32 = 0, end: uint32 = tupleElements(T).length): type {
+function fill(T: type, N: type, start: number = 0, end: number = tupleElements(T).length): type {
   return tupleOf(tupleElements(T).map((e, i) => i >= start && i < end ? N : e.type));
 }
 
@@ -2212,7 +2212,7 @@ type IndexOf<T extends any[], U, Pass extends any[] = []> =
 ```js
 // Builder
 function indexOf(T: type, U: type): type {
-  return literal(tupleElements(T).findIndex(e => e.type === U));
+  return literal(tupleElements(T).findIndex(e => e.type === U) ?? -1);
 }
 
 indexOf(type [1, 2, 3], type 2) === type 1;
@@ -2284,7 +2284,7 @@ type LastIndexOf<T, U extends string | number> = T extends [
 ```js
 // Builder
 function lastIndexOf(T: type, U: type): type {
-  return literal(tupleElements(T).findLastIndex(e => e.type === U));
+  return literal(tupleElements(T).findLastIndex(e => e.type === U) ?? -1);
 }
 
 lastIndexOf(type [1, 2, 3, 2, 1], type 2) === type 3;
@@ -2520,7 +2520,7 @@ type FirstUniqueCharIndex<
 // Builder
 function firstUniqueCharIndex(s: string): type {
   const chars = [...s];
-  return literal(chars.findIndex(c => chars.indexOf(c) === chars.lastIndexOf(c)));
+  return literal(chars.findIndex(c => chars.indexOf(c) === chars.lastIndexOf(c)) ?? -1);
 }
 
 firstUniqueCharIndex('leetcode') === type 0;
@@ -2901,7 +2901,7 @@ P extends ''?
 function findAll(s: string, pattern: string): type {
   if (pattern === '') return type [];
   const hits = [];
-  for (let i = s.indexOf(pattern); i !== -1; i = s.indexOf(pattern, i + 1)) hits.push(literal(i));
+  for (let i = s.indexOf(pattern); i !== undefined; i = s.indexOf(pattern, i + 1)) hits.push(literal(i));
   return tupleOf(hits);
 }
 
@@ -2983,7 +2983,7 @@ type ReplaceFirst<T extends readonly unknown[], S, R> = T extends readonly [infe
 function replaceFirst(T: type, S: type, R: type): type {
   const types = tupleElements(T).map(e => e.type);
   const i = types.findIndex(t => Reflect.isAssignable(t, S));
-  return tupleOf(i === -1 ? types : types.toSpliced(i, 1, R));
+  return tupleOf(i === undefined ? types : types.toSpliced(i, 1, R));
 }
 
 replaceFirst(type [1, 2, 3], type 3, type 4) === type [1, 2, 4];
@@ -4178,7 +4178,7 @@ function get(T: type, path: string): type {
   const exact = at(path);
   if (exact !== undefined) return exact;      // a literal key beats the dotted reading
   const dot = path.indexOf('.');
-  if (dot === -1) return never;
+  if (dot === undefined) return never;
   const head = at(path.slice(0, dot));
   return head === undefined ? never : get(head, path.slice(dot + 1));
 }
@@ -4538,10 +4538,10 @@ type DeepPick<T, PathUnion extends string> =
 // Builder
 function pickPath(T: type, path: string): type {
   const dot = path.indexOf('.');
-  const head = dot === -1 ? path : path.slice(0, dot);
+  const head = dot === undefined ? path : path.slice(0, dot);
   const p = reflect(T).properties.find(x => x.name === head);
   if (p === undefined) return never;
-  return objectOf([prop(head, dot === -1 ? p.type : pickPath(p.type, path.slice(dot + 1)))]);
+  return objectOf([prop(head, dot === undefined ? p.type : pickPath(p.type, path.slice(dot + 1)))]);
 }
 
 function deepPick(T: type, paths: [].<string>): type {
@@ -5964,7 +5964,7 @@ function parseQueryString(s: string): type {
   const groups = new Map();
   for (const part of s.split('&').filter(x => x !== '')) {
     const eq = part.indexOf('=');
-    const [key, value] = eq === -1 ? [part, true] : [part.slice(0, eq), part.slice(eq + 1)];
+    const [key, value] = eq === undefined ? [part, true] : [part.slice(0, eq), part.slice(eq + 1)];
     const seen = groups.get(key) ?? [];
     if (!seen.includes(value)) groups.set(key, [...seen, value]);
   }
@@ -6004,7 +6004,7 @@ type Slice<Arr extends unknown[], Start extends number = 0, End extends number =
 
 ```js
 // Builder
-function slice(T: type, start: int32 = 0, end: int32 = tupleElements(T).length): type {
+function slice(T: type, start: number = 0, end: number = tupleElements(T).length): type {
   return tupleOf(tupleElements(T).map(e => e.type).slice(start, end));
 }
 

@@ -802,14 +802,14 @@ partial class World {
 			this.#addPairsFor(e);
 		}
 		for (const e of this.#moved) {
-			let w: uint32 = 0;
-			for (let j: uint64 = 0; j < e.pairs.length; j++) {
+			let w = 0;
+			for (let j = 0; j < e.pairs.length; j++) {
 				const pair = e.pairs[j];
 				if (!nodes[pair.a.node].aabb.overlaps(nodes[pair.b.node].aabb)) {
 					this.#tracked.delete(pairKey(pair.a, pair.b));
 					const other = pair.a == e ? pair.b : pair.a;
 					const idx = other.pairs.indexOf(pair);
-					if (idx != -1) {
+					if (idx !== undefined) {
 						other.pairs[idx] = other.pairs[other.pairs.length - 1];
 						other.pairs.pop();
 					}

@@ -2,7 +2,7 @@
 
 This document collects typed signatures for the standard library's generic methods. These are signature listings rather than new features: every method here already exists, and the signatures state how element and key types flow through, so fully typed call sites infer their callbacks and engines can specialize the loops. Declarations use ```<...>``` and applications use ```.<...>``` per the main proposal, and the dotted ```function Object.groupBy<...>``` form below is spec-style shorthand for adding a typed overload to an existing function, as used in the primitive metadata document for ```Math.sqrt```. The same dotted form names a nested class, as ```class Temporal.Instant``` does in the [temporal](temporal.md) extension. Every parameter name a signature here writes is addressable at an application site as a [named type argument](generics.md#named-generic-arguments) — ```Map.<V: uint8, K: string>``` binds by the names ```Map.<K, V>``` declares — and a name no signature declares is refused there, exactly as a misspelled call argument is.
 
-Existing Array methods keep ordinary coercion for relative-index and count arguments. For example, `a.at(-1)` selects the last element, `a.at()` selects the first, and a typed numeric argument is read as its quantity. These positions are not `uint64` storage-index boundaries: negative positions, omission, coercion effects and errors keep the base operation's meaning. Search elements and stored values still meet their element contracts. The result of `at` is the element type or `undefined`, because an index may select no element. Typed bracket access and window bounds retain their separate rules.
+Existing Array methods keep ordinary coercion for relative-index and count arguments. For example, `a.at(-1)` selects the last element, `a.at()` selects the first, and a typed numeric argument is read as its quantity. These positions are not the counts that `length` and `reserve` take: negative positions, omission, coercion effects and errors keep the base operation's meaning. Search elements and stored values still meet their element contracts. The result of `at` is the element type or `undefined`, because an index may select no element. In typed code a position that may be missing is refused where the operation needs one, as in `users.splice(i, 1)` for an `i: number | undefined`; an optional one, such as the start of `slice`, takes it ([Values that may be missing](missing-values.md)). Typed bracket access and window bounds retain their separate rules.
 
 ## Proved Library Operations
 
@@ -22,7 +22,7 @@ The same proof that supplies inputs to synchronous `Array.from` also supplies it
 
 A proved `Reflect.apply` checks target callability, the receiver and its forwarded arguments under the ordinary call binder, including overloads, defaults, rests and reference decay. Its list is array-like, not necessarily iterable; establish its positional reads and effects. A proved `Reflect.construct` separately checks target and newTarget construction capability and binds arguments to the target's constructor. A custom newTarget does not change which parameter contract runs or prove the ordinary target instance type. Do not import direct `new`'s abstract-instantiation restriction into the newTarget judgment. Replacements, proxies, unknown list reads and `any` stay dynamic; neither helper extends reference lifetimes.
 
-Mutable built-ins contribute these checks only when the actual selected operation and relevant receiver, argument and storage facts are established. Account for earlier scripts, shadows, prototype replacement, evaluation order, implicit conversions and possible concurrent interference. A familiar name or a runtime inline-cache guard alone cannot justify rejecting a source text. Unknown effects and explicit `any` retain runtime checks. Checking runs no ordinary getter, setter, callback, conversion or thread body.
+Mutable built-ins contribute these checks only when the actual selected operation and relevant receiver, argument and storage facts are established. Account for earlier scripts, shadows, prototype replacement, evaluation order, implicit conversions and possible concurrent interference. A familiar name or a runtime inline-cache guard alone cannot justify rejecting a source text. The methods of a typed array are the exception: the type of the receiver gives them their signatures, by which arguments, callbacks and results are judged, while a wrong length, a dead test and a check that is left out still need the proof ([Methods of typed arrays](array-methods.md)). Unknown effects and explicit `any` retain runtime checks. Checking runs no ordinary getter, setter, callback, conversion or thread body.
 
 For intrinsic `call` and `apply`, check the forwarded target's arguments and receiver. `apply` reads an array-like argument list, not an iterator. For intrinsic `bind`, check the fixed arguments and retain an established residual signature; do not require arguments left for a later call. These built-in boundaries decay reference arguments, so forwarding does not recreate a borrow. Ordinary overload selection and generic binding still apply.
 
@@ -82,18 +82,18 @@ The helpers are defined on the ```Iterator``` class, which declares that it impl
 
 ```js
 class Iterator<T: type, R: type = void, N: type = void> implements IterableIterator<T, R, N> {
-	map<U: type>(callback: (value: T, index: uint64) => U): Iterator.<U> { /* … */ return undefined; }
-	filter(callback: (value: T, index: uint64) => boolean): Iterator.<T> { /* … */ return undefined; }
+	map<U: type>(callback: (value: T, index: number) => U): Iterator.<U> { /* … */ return undefined; }
+	filter(callback: (value: T, index: number) => boolean): Iterator.<T> { /* … */ return undefined; }
 	take(limit: uint32): Iterator.<T> { /* … */ return undefined; }
 	drop(limit: uint32): Iterator.<T> { /* … */ return undefined; }
-	flatMap<U: type>(callback: (value: T, index: uint64) => object & (Iterable.<U> | Iterator.<U>)): Iterator.<U> { /* … */ return undefined; }
-	reduce<U: type>(callback: (accumulator: U, value: T, index: uint64) => U, initial: U): U { /* … */ return undefined; }
-	reduce(callback: (accumulator: T, value: T, index: uint64) => T): T { /* … */ return undefined; }
+	flatMap<U: type>(callback: (value: T, index: number) => object & (Iterable.<U> | Iterator.<U>)): Iterator.<U> { /* … */ return undefined; }
+	reduce<U: type>(callback: (accumulator: U, value: T, index: number) => U, initial: U): U { /* … */ return undefined; }
+	reduce(callback: (accumulator: T, value: T, index: number) => T): T { /* … */ return undefined; }
 	toArray(): [].<T> { /* … */ return []; }
-	forEach(callback: (value: T, index: uint64) => void): void { /* … */ }
-	some(callback: (value: T, index: uint64) => boolean): boolean { /* … */ return false; }
-	every(callback: (value: T, index: uint64) => boolean): boolean { /* … */ return false; }
-	find(callback: (value: T, index: uint64) => boolean): T | undefined { /* … */ return undefined; }
+	forEach(callback: (value: T, index: number) => void): void { /* … */ }
+	some(callback: (value: T, index: number) => boolean): boolean { /* … */ return false; }
+	every(callback: (value: T, index: number) => boolean): boolean { /* … */ return false; }
+	find(callback: (value: T, index: number) => boolean): T | undefined { /* … */ return undefined; }
 }
 ```
 
@@ -123,7 +123,7 @@ function Array.from<T: type>(items: Iterable.<T>): [].<T>;
 
 function Array.from<T: type, U: type>(
 	items: Iterable.<T>,
-	mapFn: (value: T, index: uint64) => U
+	mapFn: (value: T, index: number) => U
 ): [].<U>;
 
 function Iterator.from<T: type>(items: Iterable.<T>): Iterator.<T>;
@@ -131,7 +131,7 @@ function Iterator.from<T: type>(items: Iterable.<T>): Iterator.<T>;
 
 The mapped overload takes its result from the callback, exactly as ```map``` does.
 
-**A callback's index is ```uint64```, not ```uint32```**, and this document said ```uint32``` in twelve places before this change. The [index type](README.md) is one type for "every count a CONTAINER reports or accepts: an array's ```length```, its ```capacity```, an index used to read or write an element, the length of a view over a buffer, and the ```size``` of a keyed collection", and naming it once is what "keeps ```capacity``` comparable with ```length``` without a conversion". A callback's index is such a count — it indexes the very container being iterated — so writing ```uint32``` there made the one number a program is most likely to compare against a ```length``` the one number it could not. The specification's typed-statics clause already states ```uint64```, and the engine implements it; this brings the design into line rather than the reverse.
+**A callback's index is a count**, and so it is of the [index type](README.md), ```number```: the type of "every count a CONTAINER reports or accepts: an array's ```length```, its ```capacity```, an index used to read or write an element, the length of a view over a buffer, and the ```size``` of a keyed collection". A program can compare it with a ```length``` without a conversion. The search methods of arrays and strings give a position of the same type, and ```undefined``` when they find nothing and typed code asks ([Searches](searches.md)).
 
 An **untyped** source yields an untyped result. Where ```T``` cannot be determined the call has no static type at all, rather than one naming ```any``` in the element position — ```[].<any>``` would claim a typed array where the program built an ordinary one.
 
@@ -185,12 +185,12 @@ Everything else follows HTML. A ```Date```, a ```RegExp```, an ```Error```, an `
 ```js
 function Object.groupBy<K: type extends string | symbol, T: type>(
 	items: Iterable.<T>,
-	callback: (value: T, index: uint64) => K
+	callback: (value: T, index: number) => K
 ): { [key: K]: [].<T> };
 
 function Map.groupBy<K: type, T: type>(
 	items: Iterable.<T>,
-	callback: (value: T, index: uint64) => K
+	callback: (value: T, index: number) => K
 ): Map.<K, [].<T>>;
 ```
 
@@ -206,7 +206,7 @@ The keyed collections take type arguments and every member follows from them. Ea
 ```js
 class Map<K: type, V: type> implements Iterable<[K, V]> {
 	constructor(entries?: Iterable.<[K, V]>);
-	get size(): uint64;
+	get size(): number;
 	get(key: K): V | undefined { /* … */ return undefined; }
 	set(key: K, value: V): Map.<K, V> { /* … */ return undefined; }
 	has(key: K): boolean { /* … */ return false; }
@@ -223,7 +223,7 @@ class Map<K: type, V: type> implements Iterable<[K, V]> {
 
 class Set<T: type> implements Iterable<T> {
 	constructor(values?: Iterable.<T>);
-	get size(): uint64;
+	get size(): number;
 	add(value: T): Set.<T> { /* … */ return undefined; }
 	has(value: T): boolean { /* … */ return false; }
 	delete(value: T): boolean { /* … */ return false; }
@@ -236,7 +236,7 @@ class Set<T: type> implements Iterable<T> {
 }
 ```
 
-```size``` is the **index type**, ```uint64```, the same type an array's ```length``` and ```capacity``` report. The reason is not the one that fixed the width for arrays - that argument is about a view's length coming from a buffer, and a collection has no view form - but the other property the index type exists for: one type for every count means a count from one container is comparable with a count from another. ```map.size < array.length``` is a sentence a program wants to write, and it is unwriteable if the two are different types, exactly as *a capacity is at least a length* is unwriteable if those two are.
+```size``` is a count, of the **index type**, ```number```, as an array's ```length``` and ```capacity``` are. One type for every count means that a count from one container is comparable with a count from another: ```map.size < array.length``` is a sentence a program wants to write. A collection without type arguments reports the same type.
 
 For typed Map and WeakMap `getOrInsertComputed`, the callback's `(key: K) => V` contract is checked even if a particular execution finds an existing key. Fresh callbacks receive `V` as return context, so `key => 1` remains valid for `V = uint8`; an established String result does not. A produced `any` result defers the value check to insertion while retaining the callback's known parameter and receiver obligations. This per-call rule does not change function subtyping or weaken runtime insertion checks, and uses no static occupancy analysis.
 
@@ -256,7 +256,7 @@ m.set(1, "a");                // Any key, any value
 m.size + 1;                   // A Number, and it mixes with Numbers
 
 const t = new Map.<string, uint8>();
-t.size + 1;                   // A uint64; the literal takes the type
+t.size + 1;                   // The same
 // t.set(1, 2);               // TypeError: 1 is not a string
 ```
 
@@ -320,8 +320,43 @@ function Array.fromAsync<T: type>(
 
 function Array.fromAsync<T: type, U: type>(
 	items: AsyncIterable.<T> | Iterable.<T | Promise.<T, any>>,
-	mapFn: (value: T, index: uint64) => U | Promise.<U, any>
+	mapFn: (value: T, index: number) => U | Promise.<U, any>
 ): Promise.<[].<U>, any>;
 ```
 
 When the element type is a value type or a typed class, ```fromAsync``` and ```toArray``` allocate the contiguous typed storage directly as elements settle, the same single-pass property the serialization document relies on for JSON arrays.
+
+## Results of built-in functions
+
+A plain built-in has no signature of this proposal. Where its result is stored, the place takes the type that its own specification gives the result, so `s ??= t.trim();` leaves a `string` in `s`. The function can have been replaced, so this proves nothing about the value: a typed place that takes it still checks it ([two strengths of a fact](narrowing-strengths.md)). A built-in that isn't listed, such as `JSON.parse`, tells nothing.
+
+| Function | Result |
+| --- | --- |
+| `String`, `Date`, `escape`, `unescape` | `string` |
+| `Number`, `BigInt`, `Symbol` | `number`, `bigint`, `symbol` |
+| `Boolean`, `isNaN`, `isFinite` | `boolean` |
+| The functions of `Math` | `number` |
+| `Number.parseFloat`, `Number.parseInt`, `Date.UTC`, `Date.parse` | `number` |
+| `Number.isFinite`, `isInteger`, `isNaN`, `isSafeInteger` | `boolean` |
+| `BigInt.asIntN`, `BigInt.asUintN` | `bigint` |
+| `JSON.stringify` | `string \| undefined` |
+| `Object.hasOwn`, `isExtensible`, `isFrozen`, `isSealed` | `boolean` |
+| `Reflect.defineProperty`, `deleteProperty`, `has`, `isExtensible`, `preventExtensions`, `set`, `setPrototypeOf` | `boolean` |
+| `Object.keys`, `Object.getOwnPropertyNames`, `Object.getOwnPropertySymbols`, `Reflect.ownKeys` | an array |
+
+| Method | Result |
+| --- | --- |
+| Of a string: `charAt`, `concat`, `normalize`, `padEnd`, `padStart`, `repeat`, `replace`, `replaceAll`, `slice`, `substr`, `substring`, `toLocaleLowerCase`, `toLocaleUpperCase`, `toLowerCase`, `toString`, `toUpperCase`, `toWellFormed`, `trim`, `trimEnd`, `trimStart`, `valueOf` | `string` |
+| Of a string: `at`, `codePointAt` | `string \| undefined`, `number \| undefined` |
+| Of a string: `charCodeAt`, `localeCompare` | `number` |
+| Of a string: `endsWith`, `includes`, `isWellFormed`, `startsWith` | `boolean` |
+| Of a string: `split`, `match` | an array, and an array or `null` |
+| Of a number: `toExponential`, `toFixed`, `toLocaleString`, `toPrecision`, `toString` | `string` |
+| Of a bigint, a boolean or a symbol: `toString`, and `toLocaleString` of a bigint | `string` |
+| Of an array: `concat`, `filter`, `slice`, `splice`, `toReversed`, `toSorted`, `toSpliced`, `with` | an array |
+| Of an array: `join`, `toLocaleString`, `toString` | `string` |
+| Of an array: `every`, `includes`, `some` | `boolean` |
+| Of a `RegExp`: `test`, `exec`, `toString` | `boolean`, an array or `null`, `string` |
+| Of a `Date`: the methods that start with `get`, and `valueOf` | `number` |
+| Of a `Date`: `toDateString`, `toISOString`, `toLocaleDateString`, `toLocaleString`, `toLocaleTimeString`, `toString`, `toTimeString`, `toUTCString` | `string` |
+| Of a `Date`: `toJSON` | `string \| null` |

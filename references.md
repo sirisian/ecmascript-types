@@ -85,7 +85,7 @@ Function compatibility preserves the reference calling convention at every recei
 
 ```js
 function zip<T: type, U: type>(a: [].<T>, b: [].<U>, callback: (ref x: T, ref y: U) => void) {
-  for (let i: uint64 = 0; i < a.length; ++i) {
+  for (let i = 0; i < a.length; ++i) {
     callback(ref a[i], ref b[i]);
   }
 }

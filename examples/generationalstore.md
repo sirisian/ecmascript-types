@@ -42,14 +42,14 @@ export class Store<T: type> {
 	#freeHead: uint32 = NULL_SLOT;
 	#liveCount: uint32 = 0;
 
-	constructor(capacity: uint32 = 64) {
+	constructor(capacity: number = 64) {
 		this.#values = [].<T>.withCapacity(capacity);
 		this.#generations = [].<uint32>.withCapacity(capacity);
 		this.#freeNext = [].<uint32>.withCapacity(capacity);
 	}
 
 	get length(): uint32 { return this.#liveCount; }
-	get capacity(): uint32 { return this.#values.capacity; }
+	get capacity(): number { return this.#values.capacity; }
 
 	insert(value: T): Handle.<T> {
 		let slot: uint32;
@@ -115,7 +115,7 @@ Live-slot iteration is the ECS inner loop, so it takes the reference-callback fo
 // store.js
 partial class Store<const T> {
 	each(cb: (ref value: T, handle: Handle.<T>) => void) {
-		for (let i: uint64 = 0; i < this.#values.length; i++) {
+		for (let i = 0; i < this.#values.length; i++) {
 			const generation = this.#generations[i];
 			if ((generation & 1) == 1) {
 				cb(ref this.#values[i], { slot: i, generation } := Handle.<T>);
@@ -124,7 +124,7 @@ partial class Store<const T> {
 	}
 
 	*operator...(): T { // Value copies, for consumers that want a plain for...of
-		for (let i: uint64 = 0; i < this.#values.length; i++) {
+		for (let i = 0; i < this.#values.length; i++) {
 			if ((this.#generations[i] & 1) == 1) {
 				yield this.#values[i];
 			}

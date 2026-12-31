@@ -247,7 +247,7 @@ class Archetype {
 		}
 	}
 
-	get length(): uint32 {
+	get length(): number {
 		return this.entities.length;
 	}
 
@@ -328,7 +328,7 @@ class PreparedQuery {
 		for (const archetype of this.archetypes) {
 			const columnA = archetype.column.<C1>();
 			const entities = archetype.entities;
-			for (let i: uint64 = 0; i < archetype.length; ++i) {
+			for (let i = 0; i < archetype.length; ++i) {
 				callback(entities[i], ref columnA[i]);
 			}
 		}
@@ -338,7 +338,7 @@ class PreparedQuery {
 			const columnA = archetype.column.<C1>();
 			const columnB = archetype.column.<C2>();
 			const entities = archetype.entities;
-			for (let i: uint64 = 0; i < archetype.length; ++i) {
+			for (let i = 0; i < archetype.length; ++i) {
 				callback(entities[i], ref columnA[i], ref columnB[i]);
 			}
 		}
@@ -979,11 +979,11 @@ class GravitySystem implements System {
 			// Four elements per iteration. The view aliases the column.
 			const vxLanes = Span.<float32x4>(vx.window(0, whole));
 			const vyLanes = Span.<float32x4>(vy.window(0, whole));
-			for (let j: uint64 = 0; j < vxLanes.length; ++j) {
+			for (let j = 0; j < vxLanes.length; ++j) {
 				vxLanes[j] += dvx;
 				vyLanes[j] += dvy;
 			}
-			for (let i: uint32 = whole; i < count; ++i) { // Tail
+			for (let i = whole; i < count; ++i) { // Tail
 				vx[i] += g.x * dt;
 				vy[i] += g.y * dt;
 			}

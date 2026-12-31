@@ -258,6 +258,36 @@ A type parameter is bound from an argument the same way, and its domain decides 
 
 What ```V: int32``` binds, primitively, is a type: the literal type of the supplied constant over ```int32```. The value reading is the view through it, ```V```'s value being that literal's value, so one binding serves both positions and the checker holds one notion. This is also why an untyped literal argument satisfies a value-typed constraint directly: against ```W: uint32``` the literal ```4``` takes the literal type ```4``` over ```uint32``` rather than over ```number```.
 
+The extent of an array is supplied the same way, by the type of the argument or by the elements of an array that has no type yet:
+
+```js
+function dot<N: uint32>(a: [N].<float32>, b: [N].<float32>): float32 {
+  let sum: float32 = 0;
+  for (let i = 0; i < N; ++i) { sum += a[i] * b[i]; }
+  return sum;
+}
+const v: [3].<float32> = [1, 2, 3];
+dot(v, v);                       // N is 3, from the type of v
+dot([1, 2, 3], [4, 5, 6]);       // N is 3, from the literals
+dot([1, 2, 3], [4, 5]);          // TypeError: [2].<float32> is not a [3].<float32>
+const w: [].<float32> = [1, 2];
+dot(w, w);                       // TypeError: the length of w is not part of its type
+dot([...w], [...w]);             // N is 2, counted when the call runs
+```
+
+| Must hold | The type's extent, and the elements of an array without a type | The type's extent only | Also the length of a growable array |
+| --- | --- | --- | --- |
+| A literal needs no ```.<3>``` | Yes | No | Yes |
+| What a call means can be read from its types | Yes, a growable array never supplies ```N``` | Yes | No, ```N``` depends on a ```push``` before the call |
+| A literal is still checked against the parameter | Yes | - | Yes |
+| ```N``` is a number in the body, whatever was passed | Yes | Yes | Yes |
+
+| Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness and reference liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| **The extent of the argument's type, and the number of elements of an array that has no type yet** | ```dot([1, 2, 3], [4, 5, 6])``` works as it reads | Rust gives ```[1, 2, 3]``` the type ```[i32; 3]``` and infers the const generic from it. C++ deduces an array bound from a braced list | One specialization for each length, as with ```dot.<3>```. The count of a literal is known while compiling | The array is converted at the parameter anyway, and a borrowed array keeps the extent of its own type | **Chosen.** |
+| The type's extent only | The literal has to be counted by hand, and ```dot([1, 2, 3], [4, 5, 6])``` is an error about ```N``` | None close | The same | Sound | Rejected. |
+| Also the length of a growable array | No spread in ```dot(w, w)```, and a copy that nobody sees | None. Rust converts a slice with ```try_into``` | A specialization for each length that a program meets | A growable array is not assignable to a fixed one, so the parameter would refuse the array that supplied ```N``` | Rejected. |
+
 #### Inferring from the expected type
 
 When the surrounding context supplies an expected type — the annotation on a binding, a parameter's declared type, a function's declared return type, the target of an assignment, a field's type — and that type is an instantiation of the declaration being applied, its arguments bind the parameters in their positions:
@@ -277,6 +307,16 @@ const c: Box.<uint8> = new Box("s"); // TypeError at the argument, as new Box.<u
 
 The order is: explicit arguments first, then the expected type, then the value arguments, then defaults; a parameter left by all four is a ```TypeError``` naming it. A binding the expected type makes is fixed before the arguments are looked at and is treated exactly as an explicit one, so the arguments are checked against it. That order, and not the reverse, is what makes the ordinary spelling work: an untyped literal binds ```number``` when it is looked at first, and ```Box.<number>``` is not a ```Box.<uint8>```; read first, the annotation fixes ```T``` and the literal takes it, which is what writing ```new Box.<uint8>(1)``` does. For class construction the expected type binds only an instantiation of the same declaration (or a union containing one); an argument written ```any``` in it binds nothing in its position, and an interface, a supertype, or a structural type contributes nothing — this proposal's inference is positional.
 
+A call of a function has one more way to go. Its result can fit the expected type without being it, so what the expected type proposes is dropped where an argument contradicts it:
+
+```js
+function first<T: type>(xs: [].<T>): T { return xs[0]; }
+
+const names: [].<string> = ['ann', 'bo'];
+const n: string | null = first(names);  // T is string. A [].<string> is no [].<string | null>
+const k: uint8 | null = first([1, 2]);  // T is uint8, which the literals take
+```
+
 Type aliases and interfaces enforce the same application-site domains and bounds as classes and functions, before expansion or interning, even when the body does not use a constrained parameter. Named arguments, defaults, packs and dependent constraints use one ordered binding operation. A closed failure is early; an open application keeps its obligation until specialization. Function calls check that the inference ladder has filled every required parameter, even with no value arguments or a parameter unused by the formals. Unknown contributions remain dynamic; they do not justify inventing an implicit `any` binding.
 
 A recursive generic default is evaluated only when an application needs that default. Declaring `type R<T: type = R.<> > = T` does not apply `R`, and `R.<string>` bypasses the default. Requiring `R.<>` cannot finish binding its argument and exhausts the existing type-evaluation budget; it does not produce `any`. By contrast, `type R<T: type = R.<string>> = T` has the finite default `string`. A checker may stop recursively describing a default, but must retain the requiring application's obligation and check its consumers once the result is known. Publishing a generic class likewise does not apply its defaults: a later construction follows the ordinary inference ladder. See [recursive default evaluation](generic-default-evaluation.md) for the decision and rejected alternatives.
@@ -289,7 +329,7 @@ For a declared result `T`, an [independent numeric destination](numeric-generic-
 
 For a function with a [declared data result](dependent-overload-inputs.md#matching-a-nested-declared-result), a closed expectation can supply several parameters together. Match object fields by key, tuple elements by index, arrays by extent and element, and Composite types by shape. Substitute the proposed bindings and check that they reproduce the whole construction. If they do, keep them fixed while inferring the other parameters. Each overload does this independently.
 
-A direct occurrence has the form `x: T`. A nested occurrence mentions `T` inside another type, such as `key: Composite.<{ x: T }>`. Keep explicit arguments and independently established result bindings. A direct borrow with a known storage contract requires that exact type. For each remaining parameter, combine all direct by-value contributions. Check nested uses against that binding. Structural inference can still supply a different parameter or infer `T` when there is no direct evidence. Argument evaluation stays in source order. Run each call below separately, since a rejected call can prevent the entire script from starting.
+A direct occurrence has the form `x: T`. A nested occurrence mentions `T` inside another type, such as `key: Composite.<{ x: T }>`. Keep explicit arguments and independently established result bindings. A direct borrow with a known storage contract requires that exact type. For each remaining parameter, combine all direct by-value contributions. Check nested uses against that binding. Where one doesn't fit and the type that the nested uses have fits every argument, that is the binding: for `add(list: [].<T>, item: T)`, a `[].<string | null>` and a String bind `string | null`. [A value and a container](inference-from-arguments.md#what-if-a-value-and-a-container-supply-one-parameter) gives the reasons. A Composite key stays apart, since it is made or tested at the type of the value beside it. Structural inference can still supply a different parameter or infer `T` when there is no direct evidence. Argument evaluation stays in source order. Run each call below separately, since a rejected call can prevent the entire script from starting.
 
 ```js
 function read<T: type>(key: Composite.<{ x: T }>, tag: T) {
@@ -329,9 +369,50 @@ show(uint16(2));        // already in another integer domain
 show.<uint8>(uint8(2)); // "uint.<8>/uint.<8>"
 ```
 
-The explicit conversion in the second call wraps before inference. A check against a constraint requires a fit. An eligible numeric literal can use its source digits, subject to [numeric argument rules](numeric-generic-overloads.md). With direct inputs `1` and `uint8(2)`, the same constraint gives the union `1 | 2` in the uint8 domain. If the value becomes known only during evaluation, keep the binding pending even when the declaration offers a default. A caller who needs the entire width can write `.<uint8>` or, for a declared result of `T`, provide an independently established `uint8` result context.
+The explicit conversion in the second call wraps before inference. A check against a constraint requires a fit. An eligible numeric literal can use its source digits, subject to [numeric argument rules](numeric-generic-overloads.md). With direct inputs `1` and `uint8(2)`, the same constraint gives the union `1 | 2` in the uint8 domain. If the value becomes known only during evaluation, keep the binding pending even when the declaration offers a default. A caller who needs the entire width can write `.<uint8>` or, for a declared result of `T`, provide an independently established `uint8` result context. Where the constraint is a choice of types, a number is of the one that it would be of at a place of that type: for a `T: type extends uint8 | uint16`, a 1 is a `uint8` and a 300 a `uint16`.
 
 At a direct `ref x: T` position, use the declared type of the location where available. For a `uint8` slot containing 2, a borrow preserves the ability to store another uint8. For `replace<T: type>(ref slot: T, value: T)`, the location fixes the only valid type for `value`. The literal `3` can initialize a uint8 slot, but a uint16 value and a second, incompatible location cannot widen that slot. A by-value receiver of a reference argument reads the value under the ordinary decay rule. Inference alone grants no read or write permission and cannot keep an invalidated location live.
+
+#### Unions, members, literals and callbacks
+
+An argument supplies a parameter through every shape that a formal can have:
+
+```js
+function need<T: type>(x: T | null | undefined): T {
+  if (x == null) throw new Error('missing');
+  return x;
+}
+const ages = new Map.<string, uint8>([['ann', 41]]);
+need(ages.get('ann'));          // T is uint8, since both types have the undefined
+
+type Result<T: type, E: type> = { ok: true, value: T } | { ok: false, error: E };
+function unwrap<T: type, E: type>(r: Result.<T, E>): T {
+  if (r.ok) return r.value;
+  throw r.error;
+}
+
+interface Named<T: type> { name: T; }
+function nameOf<T: type>(x: Named.<T>): T { return x.name; }
+class User { name: string = 'ann'; age: uint8 = 41; }
+nameOf(new User());             // T is string, though User doesn't declare Named
+
+function toMap<K: type, V: type>(x: Iterable.<[K, V]>): Map.<K, V> { return new Map(x); }
+toMap(ages);                    // K is string and V is uint8. A Map iterates its pairs
+
+interface Item<T: type> { value: T; tags: [].<T>; }
+function valueOf<T: type>(item: Item.<T>): T { return item.value; }
+valueOf({ value: 'ann', tags: [] }); // T is string. The empty array has no element type, and supplies nothing
+
+function map<T: type, U: type>(xs: [].<T>, f: (x: T) => U): [].<U> { return xs.map(f); }
+const users: [].<User> = [new User()];
+map(users, (u) => u.age);       // u is a User, and U is uint8
+
+function add<T: type>(to: [].<T>, ...items: [].<T>): void { to.push(...items); }
+const rates: [].<float32> = [];
+add(rates, 1, 2);               // T is float32, and so are the 1 and the 2
+```
+
+Each part of a literal supplies what it would alone, so a ```['ann', 41]``` gives a ```[T, U]``` two types. Beside a value for the same parameter a literal takes the type of that value where it can, so ```same(level, 3)``` compares two ```uint8``` for a ```same<T: type>(a: T, b: T)```. A callback whose parameters have no types is read after the other arguments, wherever it stands. Where nothing supplies a parameter it is `any`, and the rest of the argument is checked, so `map(5, (x) => x)` is an error. [Inference from arguments](inference-from-arguments.md) has the reasons and the alternatives.
 
 #### Referring to a value parameter's type
 
@@ -346,9 +427,36 @@ class A<V: int32> {
 
 No ```decltype```-style keyword is needed: ```Reflect.typeOf``` in type position is the general form, and it works for type parameters and ordinary bindings alike.
 
+An expression that names a value parameter has its domain as the type too, in every member of a class as in a function. The body is checked once for all arguments, so the value does not adapt to what stands beside it, as a literal would:
+
+```js
+class Ring<N: uint32> {
+  items: [N].<float32>;
+  full(count: number): boolean {
+    // return count === N;     // TypeError: a number is never a uint32
+    return count === number(N);
+  }
+}
+```
+
+Declare ```N: number``` where the parameter is only compared with counts.
+
+A literal at a type whose width is a parameter is refused only if no width could hold it. So ```value + 1``` works for a ```value: uint.<N>```, ```-1``` is an error there, and ```300``` throws a RangeError where ```N``` is 8. [Value parameters](value-parameters.md) compares other rules.
+
 #### Constructing a generic class
 
 A construction of a generic class always constructs a specialization — never the declaration, whose parameters are bound in no frame and whose typed fields would therefore check nothing. ```new Box(x)``` binds ```T``` by the same ladder a generic call uses (explicit arguments, the expected type, the value arguments, the defaults), and then proceeds as ```new Box.<...>(x)``` at those bindings: ```new.target``` is the specialization, the instance's prototype is the specialization's, and ```new Box((1 := uint8))``` and ```new Box.<uint8>(1)``` reach one class object and one type. Target-typed construction, ```const b: Box.<uint8> = new.(1)```, is the same rule with the name omitted; ```Reflect.construct(Box, args)``` binds the same way; and ```Reflect.construct(Box, args, Unrelated)``` is a ```TypeError```, since running the declaration's body against a foreign prototype would produce the open instance by another route.
+
+A type argument that is found meets the constraint of its parameter as one that is written does. A failure is a type error too:
+
+```js
+class Label<T: type extends string> { text: T; constructor(text: T) { this.text = text; } }
+function label(n: uint8) {
+  new Label('a');
+  new Label.<uint8>(n); // TypeError: uint8 is not assignable to string
+  new Label(n);         // TypeError: the same
+}
+```
 
 A parameter that nothing reaches — no argument, no expected type, no formal annotated with it, no default — is a ```TypeError``` naming the parameter and the declaration, never ```any```:
 
@@ -359,7 +467,7 @@ new Registry.<Foo>();      // Registry.<Foo>
 const r: Registry.<Foo> = new Registry(); // Registry.<Foo>, from the annotation
 ```
 
-A ```Registry.<any>``` the program never named is an unchecked specialization the program cannot see it has, which is the failure this proposal exists to prevent; Rust and C++ ask for the argument here and their users write it. The same rule holds for a call of a generic function.
+A ```Registry.<any>``` the program never named is an unchecked specialization the program cannot see it has, which is the failure this proposal exists to prevent; Rust and C++ ask for the argument here and their users write it. The same rule holds for a call of a generic function. A file without types can't write the argument, so there it is the constraint of the parameter, and ```any``` without one ([Code without types](plain-code.md#what-is-a-type-parameter-that-plain-code-cant-write)).
 
 #### A parameter is opaque within its declaration
 
@@ -368,6 +476,24 @@ Inside the declaration that binds it, ```T``` is a subtype of itself and of its 
 The same body rule applies to ordinary, static and object-literal methods: the method's own generic parameters remain in scope for its parameters, return annotation and body, while its computed name is evaluated in the enclosing scope.
 
 Declared variance composes through the declaration that a nested application actually resolves to, including aliases, and through the parameters its arguments bind to. Named arguments are mapped before polarity is checked. A mutable reference's target is invariant, whether written in a `ref` parameter, a `ref T` return or a function type; reading and writing through the same reference require both directions. This also constrains a function or method's own `in`/`out` parameters. It does not change the separately specified covariance of tuples.
+
+An argument of `any` along a parameter that is declared `in` or `out` fits both ways where a value is passed, as `any` does by itself, and at every depth: a `Promise.<any, any>` can go where a `Promise.<uint8, Error>` is wanted, in an array or as the result of a callback too. It is another type nevertheless, and a wider one, so two declarations that differ by it are two overloads:
+
+```js
+interface Box<out T: type> { get(): T; }
+
+function open(b: Box.<any>) { return 'anything'; }
+function open(b: Box.<uint8>) { return 'a byte'; }
+```
+
+| Must hold | `any` fits both ways where a value is passed, and is the widest type in subtyping | `any` fits both ways in subtyping too | Sameness makes an exception for `any` | `any` fits only upwards inside an argument |
+| --- | --- | --- | --- | --- |
+| The two declarations above are two | Yes | No | Yes | Yes |
+| "The same type" is an equivalence relation | Yes | No | Yes | Yes |
+| The result of a promise method fits a written `Promise` | Yes | Yes | Yes | No |
+| Each relation has one definition without exceptions | Yes | Yes | No | Yes |
+
+The members of an object type follow the same rule: `{ x: any }` and `{ x: uint8 }` are two types, and a value of either can be passed where the other is wanted.
 
 #### Bare generic names and the family
 
@@ -413,7 +539,7 @@ class Pair<const T, T> {}                          // equal component types
 class Matrix<float32, const N: uint32, N> {}       // square float32 matrices
 class Transfer<InputBuffer.<const T>, OutputBuffer.<T>> {}
 class Width<uint.<const N>> {}                     // any uint.<N>, width captured
-class ArrayCase<[const N].<const Element>> {}      // N takes the index type, uint64
+class ArrayCase<[const N].<const Element>> {}      // N takes the index type, number
 ```
 
 A capture is declared once per header and used any number of times, and each further use is an equality the arguments must satisfy, under SameType for types and SameValue for values: ```Pair<const T, T>``` matches ```Pair.<uint8, uint8>``` and not ```Pair.<uint8, uint16>```. Declaring one name twice is an early error even when the two annotations agree, since a reader could not tell whether equality or two unrelated bindings was meant; TypeScript's repeated ```infer U``` combines its candidates silently, and this design declines to guess. A capture's scope is the whole header, the specialization's signature or heritage, and its body, so a use may precede the declaration, which is what keeps reordered names meaning one thing: ```Map.<V: T, K: const T>``` is ```Map.<K: const T, V: T>```. Only structural positions expose a component to capture - constructor arguments, tuple and array elements, fixed extents, width families - so a capture inside a type-building call is an error; a builder is evaluated forward from captures bound elsewhere instead. A pack is captured with ```...const Ts``` in a variadic position, reads as its tuple as any pack does, and a repeated ```...Ts``` requires the same length and elementwise identity: ```class Append<Tuple.<...const Ts>, Tuple.<...Ts>> {}```.
@@ -609,22 +735,25 @@ A valid design keeps a fact only about something that is the same value at each 
 
 #### Places that may be null or undefined
 
-A place whose type is one ordered type with ```null```, ```undefined``` or both is ordered as that type. Whether it may still be ```null``` and whether it may still be ```undefined``` are kept beside its values, and each is judged as the test would evaluate for it: a comparison reads ```null``` as 0 and ```undefined``` as NaN, an equality or a pattern reads each as itself, and a comparison with a value of a sized type throws for both:
+A place whose type is one ordered type with ```null```, ```undefined``` or both can hold a value that has no order. A comparison of it is refused until a clause or a test before it has excluded that value, [as everywhere in typed code](missing-values.md):
 
 ```js
-function f(x: uint8 | null) where x > 5 where x < 3 {}                     // TypeError: can never succeed
-function f(x: uint8 | null) where x < 1 where x === null {}                // fine: null satisfies both
-function f(x: uint8 | null) where x > 5 where x === null {}                // TypeError: null is not above 5
-function f(x: uint8 | null) where x < 1 where x !== 0 {}                   // fine: null is left
-function f(x: uint8 | null) where x < 1 where x !== 0 where x !== null {}  // TypeError: nothing is left
-function f(x: uint8 | undefined) where x > 5 where x < 3 {}                // TypeError: undefined satisfies neither
-function f(x?: uint8) where !(x > 5) where !(x <= 5) {}                    // fine: undefined fails both comparisons
-
-const limit: uint8 = 5;
-function f(x: uint8 | null) where x < limit where x === null {}            // TypeError: null < limit throws
+function f(x: uint8 | null) where x > 5 {}                                 // TypeError: x may be null
+function f(x: uint8 | null) where x === null || x > 5 {}                   // null, or above 5
+function f(x: uint8 | null) where x !== null where x > 5 {}                // above 5
+function f(x: uint8 | null) where x !== null where x > 5 where x < 3 {}    // TypeError: can never succeed
+function f(x?: uint8) where x === undefined || x > 5 {}                    // f() and f(6)
 ```
 
-What a refinement in such a union says, it says of its own values: for ```type High = uint8 where this > 5```, ```where x < 3``` can hold of an ```x: High | null```, which may be ```null```, and cannot of an ```x: High | undefined```.
+An equality and a pattern read ```null``` and ```undefined``` as themselves, so they need no such test. Whether the place may still be ```null``` and whether it may still be ```undefined``` are kept beside its values, and each test is judged as it would evaluate for them:
+
+```js
+function f(x: uint8 | null) where x !== 0 where x !== null {}              // fine: 1 to 255
+function f(x: 0 | null) where x !== 0 where x !== null {}                  // TypeError: nothing is left
+function f(x?: uint8) where x !== undefined where x === undefined {}       // TypeError: can never succeed
+```
+
+What a refinement in such a union says, it says of its own values: for ```type High = uint8 where this > 5```, ```where x === null || x < 3``` can hold of an ```x: High | null```, which may be ```null```, and ```where x !== null where x < 3``` cannot.
 
 A valid design finds the same sequences impossible as evaluating them would, tells ```null``` from 0 where a test does, and needs no order that the language does not have.
 
@@ -633,8 +762,8 @@ A valid design finds the same sequences impossible as evaluating them would, tel
 | Not ordered until ```null``` is excluded | ```where x > 5 where x < 3``` passes for ```uint8 \| null``` | None | None | Sound but inconsistent: ```where x >= 0``` was already refused as never failing, which reads ```null``` as 0 | Rejected: a mistake that any reader sees goes unseen |
 | Read ```null``` as the value 0 | A sequence of comparisons is judged as it evaluates | C# lifts comparisons over a nullable and answers false for null, a different conversion | None | Wrong wherever a test tells the two apart: an equality, a pattern, a comparison that throws. ```undefined``` has no such value at all | Rejected: it was the first step |
 | Put ```null``` below every value | One order with one more member | Rust's ```Option``` orders ```None``` before every ```Some```, and SQL sorts nulls first or last | None | JavaScript answers ```null >= 0``` with true and ```null < 0``` with false, so this order is not the comparison's | Rejected |
-| Keep ```null``` and ```undefined``` beside the values, each judged by every test as it would evaluate | A clause sequence is judged as it evaluates, whatever its tests | Rust's exhaustiveness checker keeps ```None``` beside the ranges of the payload, as a constructor of its own. The analogy is close for patterns; Rust's comparisons use the order of the row above | Two flags beside each place's values, while a declaration is checked | Exact for each test of the sequence | **Recommended and implemented** |
-| Refuse an ordered comparison of a nullable place | The reader writes ```x !== null``` first | Rust, Kotlin, Swift and TypeScript under strict null checks | None | It would change every comparison in the language, not only clauses | Rejected here: a language-wide decision |
+| Keep ```null``` and ```undefined``` beside the values, each judged by every equality and pattern as it would evaluate | A clause sequence is judged as it evaluates, whatever its tests | Rust's exhaustiveness checker keeps ```None``` beside the ranges of the payload, as a constructor of its own. The analogy is close for patterns; Rust's comparisons use the order of the row above | Two flags beside each place's values, while a declaration is checked | Exact for each test of the sequence | **Recommended and implemented** |
+| Refuse an ordered comparison of a nullable place | The reader writes ```x !== null``` first | Rust, Kotlin, Swift and TypeScript under strict null checks | None | The rule for every operator in typed code, so that a clause and a test in a body agree | **Recommended and implemented**, with the row above for the other tests |
 
 ### Variadic Generic Parameters
 
@@ -1289,13 +1418,14 @@ class K<N: uint8> where N > 100 { constructor(x: N) {} }
 new K(5);      // TypeError, as new K.<5>(5) is
 ```
 
-A function infers from the types of its arguments. A class infers from the values that its constructor receives, so a construction is refused where it is written only where every value gives the same argument. The clauses of the class are otherwise checked when the construction runs, before the body of the class is evaluated:
+A function and a class both infer from the types of their arguments, and from a value where its type isn't known. So a construction whose arguments have types is refused where it is written, and the clauses of any other are checked when it runs, before the body of the class is evaluated:
 
 ```js
 class L<T: type> where T !== string { constructor(x: T) {} }
-function make(x: string | uint8): void { new L(x); }
-make(5);       // fine: T is uint8
+function make(x: any): void { new L(x); }
+make(5);       // fine: T is number
 make('a');     // TypeError when it runs: T is string
+function keep(x: string | uint8): void { new L(x); }  // fine: T is string | uint8, whatever x holds
 ```
 
 A valid design refuses an application with a type in its header that can never be evaluated, names the argument that is wrong, leaves what a body guards to the run time, gives a class, an alias, an interface and a function one rule, and asks nobody to write a clause twice. The first question is who answers for ```E.<5>```:
@@ -1329,7 +1459,7 @@ The fourth is what an inferred argument is:
 | Direction | Ergonomics | Prior art and limits | Real-engine cost | Correctness | Other / decision |
 | --- | --- | --- | --- | --- | --- |
 | No application, since nobody wrote one | ```new K.<5>(5)``` is refused and ```new K(5)``` makes a ```K.<5>``` | None found | None | A class exists for arguments that its clause rejects | Rejected: the defect |
-| One by the static types of the arguments, for a class too | ```new L(x)``` above is refused for every ```x``` | None found | None | Disagrees with the run time, which infers from the value | Rejected |
+| One by the value alone, for a class | ```keep('a')``` above throws and ```keep(5)``` doesn't. A ```new Box(x)``` for an ```x: string \| uint8``` that holds a 5 can't take a string later | None found. Rust, Swift and TypeScript infer from the types | None | Disagrees with the checker, for which it is a ```Box.<string \| uint8>``` | Rejected |
 | One by what the call binds, once that is known | The examples above | Rust holds a bound against an inferred argument as against a written one | One evaluation for each specialization | The same clauses for the same bindings | **Recommended and implemented** |
 
 The last is what an argument of another domain is:

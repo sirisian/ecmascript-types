@@ -1,6 +1,6 @@
 # Constructor applicability before conversion selection
 
-A default or an overload group does not make a constructor applicable to every value. A conversion considers each explicitly declared constructor with exactly one simple value parameter. A defaulted or optional parameter still checks a supplied non-undefined value against its declared type. A supplied `undefined` uses the parameter's existing optional/default binding rule; it is not an omitted argument in the conversion operation itself. Default declarations retain compile-time evaluability and validation requirements. Applicability does not evaluate their initializers.
+A default or an overload group does not make a constructor applicable to every value. A conversion considers each explicitly declared constructor with exactly one simple value parameter. A defaulted or optional parameter still checks a supplied non-undefined value against its declared type. A supplied `undefined` uses the parameter's existing optional/default binding rule; it is not an omitted argument in the conversion operation itself. A default is an ordinary one of the constructor's own: it can be any expression of the parameter's type, and it runs in the constructor that was selected, where the parameter receives `undefined`. Applicability does not evaluate it.
 
 ```js
 let calls = "";
@@ -46,7 +46,7 @@ Primary sources: [Rust From and its TryFrom guidance](https://doc.rust-lang.org/
 
 ## Validation boundaries
 
-Tests cover binding/cast/call/return/field/array/tuple boundaries, defaulted and optional parameters, overload order, exact numeric matches, failed pure conversions, source/inbound precedence, ambiguity before field effects, retained bodies after prototype mutation, private state/new.target, captured parameter types, Modules, Function/eval, foreign Realms and ordered rests. Effectful parameter defaults remain compile-time errors rather than being used to test speculative runtime effects.
+Tests cover binding/cast/call/return/field/array/tuple boundaries, defaulted and optional parameters, overload order, exact numeric matches, failed pure conversions, source/inbound precedence, ambiguity before field effects, retained bodies after prototype mutation, private state/new.target, captured parameter types, Modules, Function/eval, foreign Realms and ordered rests. A default with an effect runs at most once, in the selected constructor, so it also shows that selection runs nothing.
 
 A separate baseline witness remains: a closure returned from a factory, with or without generic parameters, can lose the local class used by its receiving annotation and throw `ReferenceError: "P" is not defined`. A corresponding nested call while the factory frame is active succeeds. That closure/captured-type dependency is not repaired by constructor applicability and is retained in the handoff.
 

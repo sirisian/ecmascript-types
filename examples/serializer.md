@@ -46,8 +46,8 @@ export class Writer {
 		this.raw(this.#f64Bytes);
 	}
 	str(value: string) {
-		this.u32(value.length);
-		for (let i: uint64 = 0; i < value.length; i++) {
+		this.u32(uint32(value.length));
+		for (let i = 0; i < value.length; i++) {
 			this.u16(uint16(value.charCodeAt(i)));
 		}
 	}
@@ -160,7 +160,7 @@ export function deriveClass<T: type>(): Codec.<T> {
 	}
 	const resolved: [].<Codec | null> = [];
 	resolved.length = types.length; // null until first use
-	function fieldCodec(i: uint32): Codec {
+	function fieldCodec(i: number): Codec {
 		let c = resolved[i];
 		if (c == null) {
 			c = codecForType(types[i]);
@@ -182,13 +182,13 @@ export function deriveClass<T: type>(): Codec.<T> {
 
 	const codec = new Codec.<T>(fixed,
 		(value, w) => {
-			for (let i: uint64 = 0; i < names.length; i++) {
+			for (let i = 0; i < names.length; i++) {
 				fieldCodec(i).encode(value[names[i]], w);
 			}
 		},
 		r => {
 			const o = {};
-			for (let i: uint64 = 0; i < names.length; i++) {
+			for (let i = 0; i < names.length; i++) {
 				o[names[i]] = fieldCodec(i).decode(r);
 			}
 			return T(o); // Cast fills the class layout; no constructor runs
@@ -225,14 +225,14 @@ export function deriveArray<E: type>(): Codec.<[].<E>> {
 	const elem = codecForType(E);
 	const codec = new Codec.<[].<E>>(0,
 		(value, w) => {
-			w.u32(value.length);
+			w.u32(uint32(value.length));
 			for (const v of value) {
 				elem.encode(v, w);
 			}
 		},
 		r => {
 			const length = r.u32();
-			const out = [].<E>.withCapacity(length);
+			const out = [].<E>.withCapacity(Number(length));
 			for (let i: uint32 = 0; i < length; i++) {
 				out.push(elem.decode(r));
 			}
@@ -289,7 +289,7 @@ When a class is fixed-size, its declaration-order layout *is* a wire format, and
 // codec.js
 export function encodeColumn<T: type>(values: [].<T>, w: Writer) {
 	const c = codecFor.<T>();
-	w.u32(values.length);
+	w.u32(uint32(values.length));
 	if (c.fixedSize != 0) {
 		w.raw(Span.<uint8>(values)); // One contiguous copy of the whole column
 	} else {
@@ -302,7 +302,7 @@ export function encodeColumn<T: type>(values: [].<T>, w: Writer) {
 export function decodeColumn<T: type>(r: Reader): [].<T> {
 	const c = codecFor.<T>();
 	const length = r.u32();
-	const out = [].<T>.withCapacity(length);
+	const out = [].<T>.withCapacity(Number(length));
 	if (c.fixedSize != 0) {
 		const view = Span.<T>(r.raw(length * c.fixedSize)); // Reinterpret the wire bytes as elements
 		for (let i: uint32 = 0; i < length; i++) {

@@ -87,7 +87,7 @@ function mix(a: Color, b: Color, t: float32.<{ minimum: 0, maximum: 1 }>): Color
 // Fill one row of a framebuffer left-to-right, then let the byte view upload it.
 function gradientRow(row: [].<Color>, left: Color, right: Color) {
 	const last = float32(row.length - 1);
-	for (let x: uint64 = 0; x < row.length; ++x) {
+	for (let x = 0; x < row.length; ++x) {
 		row[x] = mix(left, right, float32(x) / last);
 	}
 }

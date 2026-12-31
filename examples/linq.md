@@ -294,7 +294,7 @@ export default function linq(stream: TokenStream, context: Reflect.Block, args?)
   const words = [];
   for (let i = 0; i < body.length; i += 1) {
     const t = body[i];
-    if (t.kind === 'identifier' && KEYWORDS.indexOf(String(t.value)) >= 0) {
+    if (t.kind === 'identifier' && KEYWORDS.includes(String(t.value))) {
       words.push({ word: String(t.value), at: i });
     }
   }
@@ -319,7 +319,7 @@ export default function linq(stream: TokenStream, context: Reflect.Block, args?)
   const binding = String(body[words[0].at + 1].value);
 
   // The clauses that follow, in source order.
-  const rest = words.filter((w) => ['where', 'orderby', 'select'].indexOf(w.word) >= 0);
+  const rest = words.filter((w) => ['where', 'orderby', 'select'].includes(w.word));
   const selectWord = rest[rest.length - 1];
   if (selectWord === undefined || selectWord.word !== 'select') {
     throw new SyntaxError('a query ends with `select`');

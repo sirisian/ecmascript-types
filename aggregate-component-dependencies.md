@@ -1,5 +1,7 @@
 # Result dependencies through aggregate components
 
+The class itself is no longer among these dependencies. A type that was worked out names a class that a function makes again by its declaration, and nothing about the class travels with a value; [escaped-local-class-results.md](escaped-local-class-results.md) has that decision and the reasons. So the examples below run as they did, by a simpler rule. What a value still brings along is the Symbol of a computed key, and the scope that a `where` clause of a signature reads.
+
 An ordinary component extraction keeps the admitted nominal dependency of the component it actually reads. For example, putting a checked result into a fresh array and immediately destructuring it must not lose the selected class activation:
 
 ```javascript

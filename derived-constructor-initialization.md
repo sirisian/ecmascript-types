@@ -69,6 +69,42 @@ The chosen direction is wrong about the last constructor, which has to be rewrit
 
 A field its constructor has to assign isn't judged by following the paths, because a method the constructor calls may assign it. Only the constructor's own text can call `super()`, so here the paths say everything.
 
+### What does a field hold before its class defines it?
+
+The fields of a derived class are defined when `super()` returns. A base constructor that calls an overridden method runs before that, and so does an initializer that reads a field declared after it.
+
+```js
+class Shape {
+  constructor() { this.describe(); }
+  describe() {}
+}
+class Circle extends Shape {
+  area: float32 = 3.14 * this.radius * this.radius;  // 0, since radius comes after it
+  radius: float32 = 2;
+  style: Style = new Style();
+  describe() {
+    this.radius;                                     // 0 where Shape's constructor calls it
+    this.style;                                      // TypeError there: Style has no default
+  }
+}
+```
+
+| Has to hold | `undefined` | Throw at every read | Refuse while checking | **The default, or a TypeError** |
+| --- | --- | --- | --- | --- |
+| A read gives a value of the type that the editor shows | No | Yes | Only where the checker sees the read | Yes |
+| A static field, a binding and a field without an initializer give the same answer | No | No | No | Yes |
+| A base constructor can call a method that reads a number, a string or a flag | Yes | No | Yes | Yes |
+| Storage of a sized type needs no extra state | No | No | No | Yes |
+
+| Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| `undefined`, as in a class without types | The editor says `float32`, and the sum downstream is `NaN`. | JavaScript. TypeScript reports a read of a later field of the same class, 2729, and says nothing about the call from the base. | A `float32` slot has to represent a value that isn't one. | A typed slot never holds `undefined` unless its type says so. | Rejected. |
+| Throw at every such read | A method that only logs the radius stops the construction. | A `let` before its declaration. Swift refuses the use of `self` before every property is set. | A check at each read of `this` during construction, for types whose storage is zeroed anyway. | Sound, and unlike static fields. | Rejected. |
+| Refuse the read while checking | Helpful for the first case. | TypeScript 2729. Rust has no value that is partly built. | None. | The checker doesn't see what a base from another module calls. | Rejected as the rule. It can still be a diagnostic. |
+| **The default of the type, and a TypeError where it has none** | The read has the type that is written. The zero is the one that the same field has without an initializer. | Java and C# give a virtual call from a base constructor the zero of the field. | The object is allocated zeroed. Only a type without a zero keeps the check that it has already. | The rule for static fields and for fields that a constructor assigns. | **Chosen.** |
+
+What an instance inherits by the name is still found first, as a getter of the base is until the field shadows it. A store before the definition is checked against the type, and the definition replaces it.
+
 ### Which kind of error is it?
 
 | Direction | Ergonomics | Prior art, including Rust | Correctness | Decision |

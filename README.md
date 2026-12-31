@@ -268,7 +268,7 @@ new Version(2) <= new Version(1);  // false, derived as !(1 < 2)
 
 Note that deriving ```<=``` this way assumes a *total* order. For a type where two values can be mutually incomparable — as ```NaN``` is among numbers — ```!(b < a)``` answers ```true``` where ```false``` is meant, so such a type should declare ```<=``` itself.
 
-Classes are unchanged: a class's type object is its constructor, and prototype chain semantics apply exactly as today. In a fully typed program these checks compile away or reduce to cheap tag tests. The ```instanceof``` operator is useful at boundaries where the static type is a union or ```any```, and a successful check narrows the static type in that branch, the nominal counterpart to the structural ```is``` operator from the [dependent record types](dependentrecordtypes.md) document:
+Classes are unchanged: a class's type object is its constructor, whatever static members it has, and prototype chain semantics apply exactly as today. In a fully typed program these checks compile away or reduce to cheap tag tests. The ```instanceof``` operator is useful at boundaries where the static type is a union or ```any```, and a successful check narrows the static type in that branch, as ```Array.isArray``` does for arrays, the nominal counterpart to the structural ```is``` operator from the [dependent record types](dependentrecordtypes.md) document:
 
 ```js
 function f(a: uint8 | string) {
@@ -525,7 +525,9 @@ That is also why intersection is not the way to brand a primitive here. TypeScri
 
 A ```type``` alias may refer to itself and to other aliases, including mutually. Aliases are hoisted within a module, so declaration order doesn't matter.
 
-The only restriction is a layout restriction: a value type's layout may not contain itself, directly or through other value types, because such a layout has no finite size. A cycle is legal whenever it passes through a *reference position*: a field whose type is a reference type, an array element, a nullable union, an interface member, or a union of value-type classes (which, having more than one possible layout, is stored by reference like any other class union).
+An alias is a binding that can't be assigned, and in an expression it holds its type. A generic one holds the declaration before it is applied: ```Pair.<uint8>``` is a type, and ```Pair``` can be exported, copied and passed on. See [the value of a generic alias](generic-alias-values.md).
+
+The only restriction is a layout restriction: a value type's layout may not contain itself, directly or through other value types, because such a layout has no finite size. A cycle is legal whenever it passes through a *reference position*: a field whose type is a reference type, an array element, an interface member, the values of an index signature, or a union that leaves a choice. ```T | null``` of an object type leaves one, and so does a union of several types, which has more than one possible layout and is stored by reference.
 
 A field whose type is a value type class is stored inline by default, so a bare field of such a type embeds a copy. A subclass instance may not be assigned to one at all: the base's storage is its own width and a subclass that adds storage does not fit, so the store is refused rather than silently reduced to the base slice. The same is true of an array element and a tuple position, and of whole arrays and tuples: a ```[N].<Sub>``` is not a ```[N].<Base>``` and a ```[Sub]``` is not a ```[Base]```, since each is laid out as its own element type. A subclass that adds no storage has the base's layout, is a value as its base is, and is accepted at every position of the base. The subtype relation is untouched — a subclass still satisfies ```is``` and ```instanceof```, and a bound ```T extends Base``` carries the whole value — and ```subclass := Base``` is the explicit widening where the base part is actually wanted.
 
@@ -590,10 +592,14 @@ An optional field of a value type class, ```T | null```, is inline too: a discri
 type Tree = { value: float64, children: [].<Tree> }; // Through an array
 type List = { value: uint32, next: List | null }; // Structural types are reference types
 type Node = NumberNode | UnaryNode | BinaryNode; // A class union has many layouts, so it's a reference
+type Expr = { k: 'num', v: float64 } | { k: 'sum', l: Expr, r: Expr }; // So has a union of object types
+type Dir = { [name: string]: Dir }; // Through an index signature: a directory has as many entries as it was given
 
 // type Bad = { next: Bad }; // TypeError: Bad has an infinite layout
+// type Worse = { l: Worse } | { l: Worse }; // TypeError: one type written twice leaves no choice
 // value class C { c: C; } // TypeError: a value type class cannot contain itself
 // value class D { d: D | null; } // TypeError: an optional is inline, so this is still infinite
+// value class D { name: string; d: D; } // TypeError: whatever its other fields are
 class D { d: D | null; } // Fine: D is not a value class, so the field is a reference
 
 type Expression = { op: string, operands: [].<Expression> } | Literal; // Mutually recursive
@@ -603,6 +609,19 @@ type Literal = { value: float64 };
 Assignability between recursive structural types is decided coinductively: while checking whether ```A``` is assignable to ```B```, the pair is assumed to hold, and the check succeeds if nothing contradicts the assumption. This is what lets two independently declared but structurally identical trees be assignable.
 
 Generic aliases use the same recursive graph rule. Repeating an application with the same declaration context and completed arguments closes a structural edge; it does not require endless expansion. Callable parameter and result positions do not embed their types' storage inline. Forming `type N<T: type> = { f: (N.<T>) => void }; type X = N.<uint8>;` therefore describes a finite recursive contract. Bare cycles and infinite inline layouts remain errors, and growing computations retain their evaluation budget. See [recursive alias formation](recursive-alias-formation.md) for the identity, publication and resource requirements and the evaluated alternatives.
+
+A function over a recursive alias is generic like any other, and its calls are checked:
+
+```js
+type List<T: type> = { value: T, next: List.<T> | null };
+
+function last<T: type>(list: List.<T>): T {
+  while (list.next !== null) list = list.next;
+  return list.value;
+}
+last({ value: 'a', next: { value: 'b', next: null } }); // 'b', a string
+// last(5); // TypeError
+```
 
 ### Literal Types
 
@@ -833,7 +852,7 @@ To share one instead of copying it, say so. A callee stores to its caller's arra
 ```js
 function scale(ref out: [3].<float32>, k: float32) { out[0] *= k; }      // scale(ref v, 2)
 function scaleAll(out: Span.<float32>, k: float32) {                    // scaleAll(v, 2)
-  for (let i: uint64 = 0; i < out.length; i += 1) out[i] *= k;
+  for (let i = 0; i < out.length; ++i) out[i] *= k;
 }
 const ref row0 = m[0];                                                   // the row itself
 for (const ref r of m) r[0] = 9;                                         // writes m
@@ -883,7 +902,7 @@ function advance(p: Particle) { p.step(); }            // an override can have o
 
 The rule covers a value type class, a fixed-length array and a tuple alike. A binding holds a copy when it is a parameter whose type is written or follows from the function type it is passed as, a binding initialized from anything but a ```new``` or a literal, a name an object pattern binds, or the variable of a ```for...of```, and none of them is declared ```ref```. A store to a field or element of one, by an assignment, a compound assignment or an update, is a TypeError when nothing can read the binding afterwards.
 
-It is written to have no false instance. A binding is judged only when every use of it is such a store or a read of a primitive field or element; one that is passed, returned, called a method on, captured by a function, or taken by ```ref``` or by a window is left alone, since something may read it or hold a second name for it. A method call is the one exception: a call, as a statement, of a method whose body does nothing but store to ```this``` is a store to the copy. Its body may read its parameters, its own locals and fields of ```this```, store to fields of ```this```, and call methods of the class that do the same; anything else, such as an output, a ```throw```, a loop or a store elsewhere, makes the call the program's own, and so does an overload or an override that may run in its place. A catchable arithmetic exception is observable. The checker must establish normal completion of division, remainder, exponentiation and shifts before it can diagnose an entire call or a direct store on that binding as lost. A binding at the top level of a script or module is not judged, because other code can read it. It applies in checked code only, and to bindings whose type is written or follows from typed storage, so an untyped helper that is handed a copy is not caught. Two bindings are copies and are not caught because the checker has no type for them: a name an array pattern binds, and the parameter of a callback handed to a built-in such as ```forEach``` where the built-in is not established. An annotation on the callback's parameter gets the error.
+It is written to have no false instance. A binding is judged only when every use of it is such a store or a read of a primitive field or element; one that is passed, returned, called a method on, captured by a function, or taken by ```ref``` or by a window is left alone, since something may read it or hold a second name for it. A method call is the one exception: a call, as a statement, of a method whose body does nothing but store to ```this``` is a store to the copy. Its body may read its parameters, its own locals and fields of ```this```, store to fields of ```this```, and call methods of the class that do the same; anything else, such as an output, a ```throw```, a loop or a store elsewhere, makes the call the program's own, and so does an overload or an override that may run in its place. A catchable arithmetic exception is observable. The checker must establish normal completion of division, remainder, exponentiation and shifts before it can diagnose an entire call or a direct store on that binding as lost. A binding at the top level of a script or module is not judged, because other code can read it. It applies in checked code only, and to bindings whose type is written or follows from typed storage, so an untyped helper that is handed a copy is not caught. A name that an array pattern binds is a copy too and is not caught, because the checker has no type for it. The parameter of a callback handed to an array's ```forEach``` has the element's type, so a store through it is judged.
 
 The checker follows a known construction through immutable bindings that preserve its class. The selected method and any other methods it calls on `this` must be established on that receiver. A parameter or mutable array element typed `Particle` can hold a subclass from another script or module. Its `step` may update a counter, even when the caller never reads its copy. A direct final store to the parameter's numeric field still has the usual diagnostic.
 
@@ -948,7 +967,9 @@ A later script can pass `nudge` an instance with its own data property named `or
 
 A proved intrinsic `push`, `pop`, `shift`, `unshift` or `splice` on a fixed-extent array is an early error when its established length effect necessarily changes that extent. Compute `splice` effects after index coercion and clamping. Zero-item insertions, removing from an empty array and equal-count replacement do not fail this extent rule. Dynamic extents, unknown counts and replaced methods retain runtime checks. Unchanged length does not waive element, storage or reference-liveness rules.
 
-Array-method diagnostics require proof that the call selects the intrinsic. Own properties, prototypes and getters can change the function selected by a lookup. A bounded source proof can use fresh lexical origins and engine-owned identities. Uncertain cases retain runtime checks. An execution-time inline-cache guard cannot justify rejecting a program early.
+The type of an array gives its methods their signatures, in a function as at the top of a file and for every element type. `sizes.push(300)` on a `[].<uint8>` is an early error, the `u` in `users.map((u) => u.name)` is a `User`, and the result of `users.filter(…)` is a `[].<User>`. A method that the file replaces, or that an earlier script has replaced, has no such signature. See [Methods of typed arrays](array-methods.md).
+
+A signature is not a proof, because other code can replace a method before the call. Three kinds of judgments need a proof that the call selects the intrinsic: that a call changes a fixed length, that a test is dead, and that a check can be left out. Own properties, prototypes and getters can change the function selected by a lookup. A bounded source proof can use fresh lexical origins and engine-owned identities. Uncertain cases retain runtime checks. An execution-time inline-cache guard is no such proof.
 
 The original `push`, `unshift`, `splice` and `fill` use [the numeric context of each destination](array-numeric-arguments.md). With `const x = 9007199254740993` and `const a: [].<uint64> = []`, both `a.push(x)` and `a["push"](x)` store exactly 9007199254740993. This holds even if the method is known only at runtime. An untyped replacement receives the ordinary Number 9007199254740992. Argument effects can change the array, but the call keeps the function it already selected. The indices and counts of `splice` and `fill` keep their usual coercions.
 
@@ -973,7 +994,7 @@ The original `includes`, `indexOf` and `lastIndexOf` take [one search argument a
 
 On a `Span.<T>` or `ReadonlySpan.<T>`, `slice`, `filter`, `toSorted`, `toReversed`, `with` and `toSpliced` return growable owned arrays of `T`, even if the window has a stated length or the result is empty. A widened read-only window supplies its own `T`. The copy takes its storage type after initial coercions and before reading source elements. Every source read checks the window at that point. A completed copy is independent of later relocation or resizing of the source.
 
-Comparators for `sort` and `toSorted` must accept the two elements; their result retains JavaScript numeric coercion, so returning `"0"` is allowed. Reducers must accept the accumulator, element, index and receiver; the accumulator may have a different type from the element. No callback body is executed or ordering law proved during checking.
+Comparators for `sort` and `toSorted` must accept the two elements; their result retains JavaScript numeric coercion, so returning `"0"` is allowed. Reducers must accept the accumulator, element, index and receiver; the accumulator may have a different type from the element. It has the type of the callback's first parameter, or that of the result that the callback is written to return, or else that of the initial value: `sizes.reduce((sum: uint32, x) => sum + uint32(x), 0)` adds at 32 bits. No callback body is executed or ordering law proved during checking.
 
 A copy made by `slice`, `filter`, `toSpliced`, `splice` or `concat` has the storage type the operation creates. A homogeneous copy is growable, even when its source has a fixed extent. Knowing the result's initial length does not make that length part of its storage type. `toSorted`, `toReversed` and `with` are the exception, because they cannot change a length: on a fixed-length array each returns an array of that fixed length, as [described below](#fixed-length-copies). Tuple positions are retained only when the operation guarantees them. Mutating `sort` and `reverse` return their receiver. None of these facts removes a reference-liveness check.
 
@@ -985,12 +1006,12 @@ An array type takes one type argument, its element. The type of a length - and o
 
 ```js
 let a: [].<uint8> = [0, 1, 2, 3, 4];
-let b = a.length; // the index type, with value 5
+let b = a.length; // 5, a Number
 ```
 
-The index type is ```uint64```, and its full range is allocatable and usable: an array type is not bounded by the maximum length of an ordinary ```Array```. A count type wider than what the container can hold would be a fiction, describing lengths no program could reach. An instance is an ```Array``` in its methods and its element behaviour, and not in its extent limit.
+The index type is ```number```. A count is a whole number from 0 to 2⁵³ − 1, and that full range is allocatable and usable: an array type is not bounded by the maximum length of an ordinary ```Array```, which a view over a large buffer can exceed. An instance is an ```Array``` in its methods and its element behaviour, and not in its extent limit.
 
-A write to a typed array's `length` is a typed count boundary too. A literal takes `uint64` context, so `a.length = 3` is valid for a growable array; `a.length = "3"`, a negative or fractional literal, and a known `number` binding are early type errors. Write an explicit conversion for a known numeric value of another type. An `any` value is checked at runtime: a numeric value must be exactly representable, and a nonnumeric value is a TypeError. Untyped arrays retain JavaScript's existing length coercion.
+A write to a typed array's `length` is a typed count boundary too. `a.length = 3` is valid for a growable array; `a.length = "3"`, `a.length = -1` and `a.length = 1.5` are early type errors, and so is a value of a sized integer type, which is written as `number(n)`. An `any` value is checked at runtime: a value that is no Number is a TypeError, and a Number that is no count is a RangeError. Untyped arrays retain JavaScript's existing length coercion.
 
 An explicit increase of a typed array's `length` initializes every new position with its backing type's default. These are present own elements, including when the default is `undefined`; they are never holes. Each position gets its own default and any required value copy. A type with no default refuses this increase. The engine prepares the defaults before publishing any of the requested new elements, length or allocation change. Ordinary default-evaluation effects remain observable, and a conflicting reentrant resize or backing-contract change rejects the outer operation. Descriptor and extensibility checks precede initialization and are checked again before publication. See [length-growth initialization](array-growth-initialization.md) for the decisions and insertion follow-up.
 
@@ -1002,13 +1023,13 @@ An indexed write that grows typed storage initializes skipped positions from the
 
 A literal length that contradicts a fixed extent is an early type error, even in an unused function. A compatible count does not waive the [reference-liveness rules](references.md): resizing during a `ref` loop still fails, and removing a borrowed element still invalidates that borrow.
 
-The width is ```uint64``` rather than ```uint32``` because a view's length comes from its buffer rather than from an allocation the language caps. One type describes every count an array reports or accepts - a ```length```, a ```capacity```, an index, and a view's length - so the range that only a view can reach is still the range they all share.
+One type describes every count that a container reports or accepts: a ```length```, a ```capacity```, an index, a view's length, and the ```size``` of a ```Map``` or ```Set```. Strings, untyped arrays and ```Uint8Array``` count in it too. So counts of different containers can be compared, ```map.size < array.length``` as well as ```text.length === array.length```, and ```a.length / 2```, ```a.length - 1``` of an empty array and ```Math.sqrt(a.length)``` give what they give for every other array. A program that stores a count in a sized integer converts it, as ```uint32(a.length)```. [Counts](counts.md) compares this with counting in a sized integer.
 
-One type describes every count a **container** reports, not only an array's: a ```Map```'s and a ```Set```'s ```size``` is the index type too. The width argument above does not reach them, a collection having no view form, but the other property does and is the one that matters here - counts from different containers have to be comparable. ```map.size < array.length``` is a sentence a program wants to write, and it is unwriteable if the two are different types, exactly as *a capacity is at least a length* is unwriteable if those two are. The [standard library](standardlibrary.md) extension gives the collections' full signatures.
+An index is a count as well. Reading an element at -1, 0.5 or `NaN`, or past the end, throws a RangeError, and storing to one of the first three does too. At a constant index of the first two kinds it is an early error. A missing index, `undefined` or `null`, throws a TypeError. An array with no element type answers ```undefined``` to all of these, exactly as it does today.
 
-An array with no element type is untouched by any of this. A plain ```[1, 2, 3]``` reports a ```length``` that is a Number, exactly as it does today, and no program that does not use these types can observe the index type at all.
+A search that finds nothing gives ```undefined``` in typed code, and -1 in any other: ```const i = users.indexOf(u); if (i !== undefined) users.splice(i, 1);```. A test for -1 is an early error there. [Searches](searches.md) shows the rule and what else was considered.
 
-An implementation may be unable to reach the full range - a host whose arrays are ordinary ```Array``` objects, or whose counts are doubles, cannot. It reports such a count as unimplemented rather than as a range violation, because a ```RangeError``` would say the language forbids the value and a reader would conclude the range does not exist.
+An implementation may be unable to reach the full range - a host whose arrays are ordinary ```Array``` objects cannot. It reports such a count as unimplemented rather than as a range violation, because a ```RangeError``` would say the language forbids the value and a reader would conclude the range does not exist.
 
 An earlier draft of this design read a second type argument as the length type, written ```[].<T, Length = uint32>```. It was never implemented: the argument parsed and was discarded, so every such array got the default length type regardless of what was written, which made a typo indistinguishable from a feature. An array type with more than one type argument is now refused. Should a per-array index type be wanted later, an optional second argument defaulting to the index type can be added without changing the meaning of anything written today.
 
@@ -1035,7 +1056,7 @@ A ```shrinkToFit``` that actually releases relocates too, and it invalidates MOR
 
 These three members live on the prototype of an array that HAS an element type, which inherits from ```Array.prototype```. Every array method reaches a typed array unchanged, and ```capacity```, ```reserve```, and ```shrinkToFit``` reach only an array with an element type - ```'capacity' in []``` is false for an ordinary array. Putting them on ```Array.prototype``` would add three members to every array in the language that exist to refuse the receiver they will usually have.
 
-A count passed to one of these is CHECKED rather than coerced. ```a.reserve("4")``` is refused, because ```length``` and ```capacity``` read at the index type and an operation that accepted a String as a count would disagree with the operations that report one. The ceiling is the range of the index type, not the maximum length of an ordinary ```Array```.
+A count passed to one of these is CHECKED rather than coerced. ```a.reserve("4")``` is refused, because an operation that accepted a String as a count would disagree with the operations that report one. A Number that is no count, such as -1 or 1.5, is a RangeError, and an early error where it is written. The ceiling is that of a count, not the maximum length of an ordinary ```Array```.
 
 A write to `capacity` is an early type error when the actual getter-only descriptor is established. The array type alone is insufficient: an own writable shadow or a replacement setter may make the write valid. The same principle applies to a collection's `size`. Compound stores and updates retain the write requirement; a skipped logical store does not. Establishing the descriptor runs no getter and changes neither reservation nor reference liveness.
 
@@ -1235,8 +1256,8 @@ A class listing that gives member signatures with no bodies, like the one below,
 
 ```js
 class Array<T: type> {
-  window(start: uint64, end: uint64 = this.length): Span.<T> { /* … */ return []; }
-  window<Length: uint64>(start: uint64): Span.<T, Length> { /* … */ return []; }
+  window(start: number, end: number = this.length): Span.<T> { /* … */ return []; }
+  window<Length: number>(start: number): Span.<T, Length> { /* … */ return []; }
 }
 ```
 
@@ -1270,7 +1291,7 @@ w[0] = 9;
 u[0];                              // 9
 ```
 
-The alternative was to give ```%TypedArray%``` the counts and the growth of an array type, so the two families were interchangeable. It was measured and declined. A ```length``` at the index type is a value of a numeric value type, and an untyped operand meeting one is a type error - so ```for (let i = 0; i < u.length; i++)``` and ```total += u.length``` would raise in existing programs, and ```u.length === n``` against an untyped binding would silently answer false rather than raise. The first two are the ordinary way binary data is processed; the third reports nothing at all.
+The alternative was to give ```%TypedArray%``` the growth and the element checks of an array type, so the two families were interchangeable. It was measured and declined, since existing programs rely on what it does today. Its counts need no such change: both families count in Numbers.
 
 One gap is open and worth stating rather than discovering. ```Uint8ClampedArray``` CLAMPS a store where a ```[].<uint8>``` refuses it and typed arithmetic wraps - three answers to one operation, and the clamping one has no spelling here yet. The capability exists in the numeric library, where ```Math.addSaturating``` saturates, so an element type whose STORE saturates is the shape a solution would take. Until there is one, a program using ```Uint8ClampedArray``` for ```ImageData``` has no replacement.
 
@@ -1290,7 +1311,7 @@ Which range it is matters only in that its members stay below ```N```. ```0..<N`
 
 These are the guarantees Rust's slice and iterator code leans on: the checked operation is the default, and the idioms that let the compiler discharge the check are the ones performance-critical code already uses. Where the bound cannot be proven - a runtime index into a variable-length array - the check stays, and a program that wants it gone makes either the extent or the index statically known.
 
-Without it the same window is spelled with the element size folded in by hand, ```Span.<uint32>(rows, (entityIndex := uint64) * 8 * uint32.byteLength)```, which is correct and repeats the element type three times.
+Without it the same window is spelled with the element size folded in by hand, ```Span.<uint32>(rows, entityIndex * 8 * uint32.byteLength)```, which is correct and repeats the element type three times.
 
 With the [ranges](ranges.md) extension the index operator takes a range, so ```rows[start..<end]``` is the same view and is the form to prefer. ```window``` remains for a fixed length over a runtime start.
 
@@ -1472,6 +1493,8 @@ let m: float32 = -Math.PI;
 // let d: decimal128 = Math.PI;       // TypeError: a number is not a decimal128; write Math.PI := decimal128
 ```
 
+**A number that replaces a value takes the type of that value.** In ```stock.get(name) ?? 0``` for a ```Map.<string, uint32>``` the 0 is a ```uint32```, so the sum after it works on the day that the name is missing too. The same holds for ```||```, the arms of ```? :``` and ```match```, a default in a pattern such as ```{ width = 1 }: { width?: uint8 }```, and the results of a function without a result type. A number that the type can't hold stays a ```number```, as the -1 in ```i ?? -1```. See [Numbers beside the values that they replace](numbers-beside-values.md).
+
 **The expression written in place is the same constant.** Arithmetic on literals and on such constants, ```4 ** 2``` or ```(K * 2)```, beside a typed operand is read as the constant it is, at that operand's type. So ```z * 4 ** 2``` for a ```uint32``` ```z``` is ```z * 16``` with a ```uint32``` 16, which is what ```const K = 4 ** 2; z * K``` is. It holds in each position where a literal takes the other operand's type: arithmetic, a comparison, an equality, a ```case``` label and ```Object.is```. The value is computed first and then takes the type, so a value the type cannot hold is a TypeError before the program runs, as the literal is, and ```300 - 100``` beside a ```uint8``` is 200. A call, a ```let``` or a ```number``` binding anywhere in the expression makes it a value of its own type, which takes none.
 
 ```js
@@ -1529,9 +1552,9 @@ a + 1; // uint8. The literal propagates
 **Untyped bindings are dynamic.** A binding without an annotation is ```any```, so it converts at runtime with a check, exactly as it does today. Only two statically typed values are held to the rule above, which is where the mistakes are.
 
 ```js
-let i = 0; // any
-const array: [].<uint8> = [1, 2, 3];
-i < array.length; // Fine. Comparing any with uint32 is dynamic
+let i = JSON.parse(text); // any
+const count: uint32 = i;  // Checked when it runs: 3 becomes a uint32, and -1 is a RangeError
+i < count;                // Nothing is refused early. When it runs, a Number and a uint32 still don't mix: a TypeError
 ```
 
 **Metadata parameterizations of one primitive convert by their meta protocol.** ```Kilometer``` and ```Meter``` are both ```float32```, and the ```conversionFactor``` and ```quantize``` hooks in [primitive metadata](primitivemetadata.md) apply at assignment, argument, and return boundaries. That is a conversion within a type, not between two of them.
@@ -1540,7 +1563,7 @@ Explicit numeric parameterization construction retains its admitted runtime type
 
 **User-defined casts still apply**, because the class that declares them opted in. A constructor taking a ```float32``` makes ```let t: MyType = 1;``` legal, and an ```operator T()``` - a parameterless member that converts the receiver - makes the reverse legal. When a type can't grow such a constructor because its constructor is already spoken for, as ```Temporal.Instant```'s takes epoch nanoseconds, it declares a cast *from* the source instead: ```operator MyType(value: Source)```, a member of the target that takes the source and runs with no receiver. It is consulted at the same assignment, argument, and return boundaries a converting constructor is, with a constructor preferred when both could apply.
 
-The standard library is overloaded for the value types, so nothing in it forces a conversion. ```Math.clz32``` of a ```uint32``` is a ```uint32```, ```Math.min``` of two ```float32``` is a ```float32```, and ```array.length``` is a ```uint32``` that compares against a ```uint32``` loop counter without a cast.
+The standard library is overloaded for the value types, so nothing in it forces a conversion. ```Math.clz32``` of a ```uint32``` is a ```uint32```, ```Math.min``` of two ```float32``` is a ```float32```, and ```array.length``` is a ```number```, as every count is, that compares against an unannotated loop counter without a cast.
 
 For a literal that fits multiple written numeric parameters, `number` keeps the ordinary Number behavior. The order among the ranked value types is `float64`, `float128/32/16`, `decimal128/64/32`, unsigned integers, signed integers, then rationals. Each integer family prefers wider widths. A [written `bigint` destination](numeric-generic-overloads.md#where-does-a-written-bigint-parameter-rank) is a fallback to any other fitting numeric destination at the same literal rank. For `uint8` and `bigint` overloads, `2` chooses `uint8`, `300` chooses `bigint`, and `2n` matches `bigint` exactly. The rule applies to literals. Established domains keep their ordinary matches.
 
@@ -1582,6 +1605,8 @@ let b = 65535 := uint8; // 255, the same conversion
 
 The third line is the difference between a cast and a literal. A cast is an instruction to discard information, so it truncates; a literal that doesn't fit its type is a mistake, so it doesn't compile.
 
+What is cast is typed on its own first. ```uint8(Math.round(x))``` rounds a ```float64``` and converts the result, and ```uint8(half(x))``` calls the ```half``` that ```x``` selects. The type cast to is read only where the value has no type without it, as for a function with a signature for each of [several results](#overloading-on-return-type). See [what a conversion converts](conversion-operands.md).
+
 Many truncation rules have intuitive rules going from larger bits to smaller bits or signed types to unsigned types. Type casts like decimal to float or float to decimal would need to be clear.
 
 ### Arithmetic and Overflow
@@ -1593,6 +1618,8 @@ This is an operand-contract rule. An annotation, declared member or typed return
 Arithmetic never promotes. Two operands of the same value type produce that type, and two operands of different value types are a TypeError, since neither converts to the other. A peer literal operand takes the other operand's numeric base, excluding metadata. Ordinary operator admission then decides the pair; explicit binding, argument, return and cast contexts retain their own requirements, as do integer exponents and shift counts.
 
 For a numeric union, the checker rejects an operator only when every possible operand alternative is known to fail. It considers declared and derived operators first, then the built-in family's supported operations and numeric identity, including brands. For example, `(uint8 | int8) * (uint16 | int16)` has no valid pair, and `~x` for `x: float32 | float64` has no supported alternative. An overlapping pair, unknown alternative, or possible declared operator retains the runtime judgment. Literals are considered in each applicable numeric context without committing a failed attempt. This differs from calls, which must satisfy every reachable known function alternative.
+
+`undefined` and `null` are the exception, since an operator turns them into NaN, 0 or a wrong branch without a message. In typed code an operand that may be one of them beside another value is an early error until the program has tested it: `prices.get(key) * count`, `user.age < 18` for an optional `age`, `i++` and `users[i]` for an `i: number | undefined`. Write `(prices.get(key) ?? 0) * count`, or test it first. `+` with a String and declared operators take the value as before. See [Values that may be missing](missing-values.md).
 
 Built-in `++` and `--` also reject an established conversion or write-back failure. All four prefix/postfix forms reject a `boolean`, `null`, `undefined`, or `symbol` location when its contract leaves no successful path. A numeric singleton such as `1` requires checking the updated value: it cannot hold `2`. The destination is the actual write contract, which may be wider than a narrowed read or getter result. A `1 | 2` parameter remains usable because incrementing `1` can succeed; incrementing `2` keeps its runtime error. Number, BigInt, numeric wrapping and the current numeric-to-String update conversion remain valid. Declared updates keep their own result/store checks; readonly and reference-liveness rules still apply.
 
@@ -1765,6 +1792,8 @@ function either(b) { return b ? first() : legacy(); } // uint32 | string
 
 The inferred type is enforced where the function returns, which is what keeps it from being a promise the body can quietly break: if ```first``` is later reassigned to something returning a string, ```wrap``` throws at its own ```return``` rather than handing the string to its caller. A function that means to promise nothing writes ```: any``` and is back to legacy behavior.
 
+Evidence for a result is what the program writes: an annotation, a conversion, the construction of one of its classes, and the result of anything that this proposal types, passed on by reads, calls and operators. What a built-in function returns is not. ```function now() { return Date.now(); }``` stays as open as ```Date.now``` itself, so a test can install its own. A ```const``` follows the same list, and ```const t = Date.now()``` reads as a ```number``` without a check. See [the comparison](plain-code.md#which-values-give-a-function-a-result-type).
+
 ```void``` and ```undefined``` are both writable as return types and they say different things. ```void``` says the result must not be depended on, so no binding may hold it; ```undefined``` says the result is the value ```undefined```, which a binding may hold. Inference produces ```void``` for a body whose returns all carry no value, because that is the annotation such a function would have been given, and produces ```undefined``` only as a member of a union — a body that returns a ```uint32``` on one path and falls off the end on another infers ```uint32 | undefined```, which is a type an annotation can write.
 
 An actual binding declared with a concrete `void` type is an early type error, including a local, parameter, destructured name or catch binding. An alias to `void` and an `any` initializer do not make such a binding valid. A generic application that resolves an actual binding to `void` is likewise refused; an unresolved parameter remains opaque. A function-type signature alone declares no runtime binding, and `void` in returns or protocol arguments such as `Generator.<Y, void, void>` remains valid. Write `undefined` for a binding intended to hold that value.
@@ -1781,7 +1810,7 @@ function t(b, a: int32) { if (b) { return a; } }  // inferred: int32 | undefined
 ```
 A function that takes no parameters is made a typed function by writing the return type:
 
-The last two lines are the same function written twice, and only one of them is legal. Where the return type is INFERRED, a body that can fall off its end contributes `undefined` to the inference and `t` is typed `int32 | undefined`. Where it is WRITTEN, the annotation is a promise to the caller, and a body that can complete without a `return` would break it silently &mdash; so it is a Syntax Error unless the declared type admits `undefined`. `void` satisfies the rule, being the annotation for a function that returns no value; `int32 | undefined` and `any` satisfy it by admitting `undefined` outright.
+The last two lines are the same function written twice, and only one of them is legal. Where the return type is INFERRED, a body that can fall off its end contributes `undefined` to the inference and `t` is typed `int32 | undefined`. Where it is WRITTEN, the annotation is a promise to the caller, and a body that can complete without a `return` would break it silently &mdash; so it is a Syntax Error unless the declared type admits `undefined`. Where a call of a function that is written to return `never` ends the body, the check of that promise stays in the program: should the call return after all, the end of the body throws. `void` satisfies the rule, being the annotation for a function that returns no value; `int32 | undefined` and `any` satisfy it by admitting `undefined` outright.
 
 Whether a body "can complete normally" is decided syntactically: `if`/`else` where both arms return, a `throw`, a `while (true)` with no reachable `break`, a `try` whose paths all return, and a `switch` with a `default` that no clause escapes are all total. Anything the rule cannot decide is treated as able to complete, since rejecting a total function is the worse mistake.
 ```js
@@ -1807,12 +1836,23 @@ f(1);
 f(1, 2);
 ```
 
+A parameter that is optional or has a default reads `undefined` as an argument that was left out. So an argument that may be `undefined` fits it, and a function can pass its own optional parameter on:
+
+```js
+function draw(size?: uint8, color: string = 'black') {}
+function redraw(colors: Map.<string, string>, size?: uint8) {
+  draw(size, colors.get('pen'));   // no size, or no pen, leaves it to draw
+}
+```
+
 A function *type* may give a parameter a default, and a required parameter may follow a defaulted one only when it has a name, since a named argument is then the way to reach it. An unnamed one is reached only by position, which fills the defaulted position too, so its default could never be taken:
 
 ```js
 type F = (a: uint8 = 1, b: uint8) => uint8; // b is filled by name: f(b: 2)
 type G = (uint8 = 1, uint8) => uint8;       // TypeError: the default can never be taken
 ```
+
+Every use of such a type shares the default, so its value has to be known while compiling and has to copy. A function or a method with a body has ordinary defaults, which run at each call: ```where(filter = {})``` makes a new object each time. See [defaults of methods](method-defaults.md).
 
 A contextually typed function expression, arrow or object method checks each ordinary parameter default against its effective parameter type: its written annotation, otherwise the adopted contextual type. That type also governs the body binding and destructuring. A default does not override the contextual type. Defaults retain per-call evaluation and effects; a statically incompatible default is rejected even if a particular call supplies the argument.
 
@@ -2312,7 +2352,7 @@ Object-pattern reads preserve known typed-array and tuple property contributions
 
 An optional annotated object-pattern member uses `undefined` as its sentinel, including an explicitly present `undefined`. Apply its default first; if the result is still `undefined`, bind it without enforcing the optional annotation. Thus `{ (x?: T) }` and `{ (x?: T): y }` introduce read types of `T | undefined`. A checked default that cannot produce `undefined` removes that alternative. Guards narrow normally, incompatible present values and defaults are early errors, and optional `ref` remains invalid.
 
-Array-pattern annotations, existing assignment targets and rest destinations all consume the same conservative iteration contribution. For example, assigning an `Iterable.<string>` into a `uint8` target is an early error even in an unused body. Fresh literal positions and proven immutable sequences retain their precision; mutable indexed storage establishes neither iterator results nor a yield count. Exhaustion, defaults, iterator closing, reference write permissions and liveness keep their existing rules.
+Array-pattern annotations, existing assignment targets and rest destinations all consume the same conservative iteration contribution. For example, assigning an `Iterable.<string>` into a `uint8` target is an early error even in an unused body. Fresh literal positions and proven immutable sequences retain their precision. A mutable array or tuple gives its elements the types that it holds, without proof and without a yield count ([Spreads and array patterns](spreads-and-patterns.md)). Exhaustion, defaults, iterator closing, reference write permissions and liveness keep their existing rules.
 
 ### Array Rest Destructuring
 
@@ -2824,7 +2864,7 @@ new Rich() is Small;                                 // true
 Reflect.isAssignable(type Rich, type Small);         // false
 ```
 
-The initializer above establishes the obligations of the receiving binding. The membership query tests the value. The type-to-type query asks about a declared relationship. For example, a class that implements the empty `Marker.<uint8>` can also pass through a by-value `Marker.<string>` binding. Its declared application remains `Marker.<uint8>`. Generic subtype bounds and mutable references keep their own subtype and location requirements.
+The initializer above establishes the obligations of the receiving binding. The membership query tests the value. The type-to-type query asks about a declared relationship. What a function takes and gives is received by value too, so `users.map((x: Named) => x.name)` can be called for a class `User` that only has the `name`, and a function that returns a `User` is a `() => Named`. For example, a class that implements the empty `Marker.<uint8>` can also pass through a by-value `Marker.<string>` binding. Its declared application remains `Marker.<uint8>`. Generic subtype bounds and mutable references keep their own subtype and location requirements.
 
 ### Typed Assignment
 
@@ -2885,15 +2925,15 @@ A ```let``` or ```var``` initialized with a numeric literal in checked code take
 
 ```js
 let a: [].<uint8> = [1, 2, 3];
-for (let i = 0; i < a.length; ++i) { } // i is uint64, the type of a.length
+for (let i = 0; i < a.length; ++i) { } // i is a number, the type of a.length
 const n: uint32 = 10;
 let j = 0;
 while (j < n) { ++j; } // j is uint32
 ```
 
-The counter's type is decided by its tests, ```<```, ```<=```, ```>```, ```>=```, ```===```, ```!==```, ```==``` and ```!=```, against a value of one numeric type, and it is then fixed: ```i = 0.5``` or ```i = someNumber``` is a type error, as for an annotated binding. A test against a ```number```, a ```bigint```, a literal, a constant, a union or a type parameter decides nothing, and tests meeting two types are an error that asks for an annotation. Arithmetic does not decide, so ```let sum = 0; sum += a[i];``` still needs ```let sum: uint32 = 0```: an accumulator's width is a choice the program states. A binding initialized with a typed value is typed by ```:=```, as in ```let len := a.length```; written with ```=```, it stays dynamic.
+The counter's type is decided by its tests, ```<```, ```<=```, ```>```, ```>=```, ```===```, ```!==```, ```==``` and ```!=```, against a value of one numeric type, and it is then fixed: ```j = 0.5``` or ```j = someNumber``` is a type error, as for an annotated binding, and so is ```i = 'x'```. A test against a ```bigint```, a literal, a constant, a union or a type parameter decides nothing, and tests meeting two types are an error that asks for an annotation. A value parameter decides as its domain does, so ```while (i !== N) ++i;``` makes ```i``` a ```uint32``` for ```N: uint32```. Arithmetic does not decide, so ```let sum = 0; sum += a[i];``` still needs ```let sum: uint32 = 0```: an accumulator's width is a choice the program states. A binding initialized with a typed value is typed by ```:=```, as in ```let left := n```; written with ```=```, it stays dynamic. [Counts](counts.md#which-type-does-a-counter-take) compares other rules.
 
-The counter then has its type's arithmetic: ```i / 2``` truncates and ```i - 1``` below zero wraps, as for every unsigned counter. ```for (let i := a.length - 1; i >= 0; --i)``` is refused because ```i >= 0``` can never fail; counting down is written ```for (let i = a.length; i > 0; --i) { a[i - 1]; }```.
+The counter then has its type's arithmetic: with the ```uint32``` above, ```j / 2``` truncates and ```j - 1``` below zero wraps, as for every unsigned counter. ```for (let j := n - 1; j >= 0; --j)``` is refused because ```j >= 0``` can never fail; counting down is written ```for (let j := n; j > 0; --j) { a[j - 1]; }```. A counter over lengths is a ```number```, so ```for (let i = a.length - 1; i >= 0; --i)``` ends.
 ### Function Overloading
 
 A reached optional call checks spread eligibility just as a direct call does. For example, `f?.(...x)` is an early error when `f` may be called and `x: uint8`; a definitely nullish callee skips the argument operation. Named object spreads, `any` and uncertain iteration counts follow the existing argument-binding rules.
@@ -2969,7 +3009,7 @@ A call selects its signature as follows:
 2. Keep the viable signatures where the argument list satisfies the parameter list's arity, accounting for default values, optional parameters, and rest parameters, and each argument is admissible at its receiving parameter. This includes ordinary assignability and, at a by-value class parameter, a directly applicable declared conversion. Use the owning class's actual arguments for a closed application. A declared interface implementation can satisfy a conversion parameter, including through inheritance. The selected parameter binding performs the conversion. [Declared conversions in overload selection](declared-conversion-overloads.md) | [Applied classes and interface parameters](applied-conversion-overloads.md) | [Self types in class cases](class-case-self.md)
 
 An interface named directly in a parameter can use a class's compatible public fields or accessors. Overload comparison reads their declarations. Parameter binding checks a structural value when its turn comes. A constructor that happens to take that interface needs declared implementation evidence to give its destination a conversion rank. [Structural evidence in overload selection](structural-overload-evidence.md)
-3. Rank the supplied arguments of each viable signature against their instantiated receiving types. Compare their ranks from worst to best, retaining repetitions. The first difference favors the better match. An ordinary generic parameter still unbound after independent result and invariant location checks receives the join of its direct by-value contributions. The contextual result uses that candidate’s own binding. A written numeric target can construct an eligible source literal. An already evaluated value contributes its established numeric domain. [Inference and overload ranking](inferred-overload-ranking.md) · [Numeric arguments in inferred overloads](numeric-generic-overloads.md)
+3. Rank the supplied arguments of each viable signature against their instantiated receiving types. Compare their ranks from worst to best, retaining repetitions. The first difference favors the better match. An ordinary generic parameter still unbound after independent result and invariant location checks receives the join of its direct by-value contributions, in which a written number is of the type of the [values beside it](numbers-beside-values.md) where that can hold it. The contextual result uses that candidate’s own binding. A written numeric target can construct an eligible source literal. An already evaluated value contributes its established numeric domain. [Inference and overload ranking](inferred-overload-ranking.md) · [Numeric arguments in inferred overloads](numeric-generic-overloads.md)
 4. Where more than one signature ranks best, break the tie on **specificity**, compared pointwise across the type arguments of each parameter's type: a concrete type argument is more specific than a type parameter that would bind to it, and one signature is more specific than another when it is at least as specific in every position and strictly more specific in at least one. The comparison also covers where each actual argument lands: a fixed parameter is more specific than an element collected by an ordinary rest or a rest typed by a generic pack. A rest elsewhere in a signature does not penalize its fixed positions. Remove each signature dominated by another; call the single survivor, if there is one. Incomparable survivors remain ambiguous, independent of declaration order.
 5. Among the remaining signatures, prefer a declared contract to a fully unannotated catch-all. If any remaining signature fits without relying on an omitted plain parameter, keep those signatures.
 6. Call the unique best signature. No viable signature means no match. Several equally best signatures mean ambiguity. Report a statically established failure before evaluation. A deferred call throws a TypeError if either failure occurs at dispatch. An explicit conversion or a declared result context can disambiguate some calls.
@@ -3004,10 +3044,10 @@ function g(a: uint32): uint32 {
 }
 g(f()); // 10
 
-function h(a: uint8) {}
+function h(a: uint32) {}
 function h(a: string) {}
 // h(f()); // TypeError: Ambiguous signature for f. Requires explicit left-hand side type or cast.
-h(uint32(f()));
+h(uint32(f())); // The cast selects a result of f, and with it the h that takes one
 ```
 
 Overloading return types is especially useful on operators. Take SIMD operators, represented here by their intrinsic, that can return both a vector register or mask:
@@ -3054,6 +3094,8 @@ Spread operator on an object will implement an iterable:
 function f(a: uint32, b: string) {}
 f(...{ a: 10, b: 'b' });
 ```
+
+This holds where the call, the called function or the type it is called through is [checked code](#checked-code). A plain call of a plain function or of a built-in keeps JavaScript's rule, so ```Math.max(...{})``` stays a TypeError there. See [arguments by name from plain code](plain-code.md#can-plain-code-pass-arguments-by-name).
 
 TODO: Syntax for adding parameters using spread?
 
@@ -3193,7 +3235,7 @@ For primitive strings, a reached write to `length`, or deletion of `length`, is 
 
 ### Typed Iteration and Generators
 
-A `for...of` binding and its uses in the body retain the declared yielded type of a structural iterable. The static iteration contribution supplies this type; indexed storage alone does not establish a replacement iterator's result. Incompatible annotated bindings are early errors without executing iterator hooks. So is iterating an instance of a typed class that declares no ```[Symbol.iterator]```, since [its instances are sealed](absent-protocol-hooks.md) and cannot be given one.
+A `for...of` binding and its uses in the body retain the declared yielded type of a structural iterable. The static iteration contribution supplies this type; indexed storage supplies it without proof, since an iterator can be replaced. Incompatible annotated bindings are early errors without executing iterator hooks. So is iterating an instance of a typed class that declares no ```[Symbol.iterator]```, since [its instances are sealed](absent-protocol-hooks.md) and cannot be given one.
 
 Structural `yield*` carries two distinct contributions: values of non-completed steps reach the yield contract, while terminal values type the delegation expression. A done-only iterator contributes no yield. Real async iteration awaits the step result, and the typed async generator separately assimilates its outgoing yielded value; async-from-sync adaptation assimilates both yielded and terminal values. A terminal string is an error when the delegation result reaches a `uint8` destination, not merely when the result is discarded. Unknown selections, overloads or result properties stay conservative, and this projection does not infer arbitrary later resume/throw/return behavior.
 
@@ -3227,6 +3269,20 @@ function sum(x: Iterable.<uint8>): uint8 { let t: uint8 = 0; for (const v of x) 
 sum({ *[Symbol.iterator]() { yield 1; yield 2; } });      // a generator of uint8: 3
 // sum({ *[Symbol.iterator]() { yield 's'; } });          // TypeError: 's' is not a uint8
 function* g(): Iterator.<uint8> { /* ... */ }             // by the shorthand: a generator whose elements are iterators
+```
+
+A generator that writes none anywhere else has the types that its body shows. What it yields and returns is inferred where the body says it. What a caller sends is an input, which is never inferred, so any value can be sent:
+
+```js
+function* echo() { const x = yield; return x; }
+const it = echo();
+it.next();
+it.next(5);                               // { value: 5, done: true }
+
+function* count(n: uint8) { yield n; }
+const h: Generator.<uint8> = count(1);    // the known part fits, and the unknown ones fit everything
+// const s: Generator.<string> = count(1); // TypeError: it yields a uint8
+// const n: number = echo();               // TypeError: a generator is no number
 ```
 
 A generator supplies an iterable element view. Its operation results also include ordinary exhaustion: `Generator.<Y,R,N>` keeps its body R and reads completed values as `IteratorCompletionValue(R) | undefined`. Structural iterator conformance follows those method signatures; a string body completion needs an exhaustion-aware `Iterator<Y,string|undefined,N>` view. See [generator-lifecycle.md](generator-lifecycle.md). Synchronous external return requests admit optional R before resumption and preserve completion provenance through cleanup; see [generator-return-admission.md](generator-return-admission.md). Async requests admit resolved values at native queue/await stages; their raw input also accepts Promises and callable thenables. See [async-generator-return-admission.md](async-generator-return-admission.md).
@@ -3293,7 +3349,7 @@ for (const [a: int32, b: int32] of g) {} // [[0, 1], [1, 2], [2, 3]] overload
 
 Value spreads in calls and array literals follow the selected iteration protocol. Their static element type comes from the iterator's declared yield contract, where that contract is known. A yield type does not promise a count. Exact argument positions and arity are available only when the protocol also guarantees an ordered sequence, as iteration of an immutable tuple `Composite` does.
 
-A mutable array or tuple's indexed storage does not impose such a contract on `Symbol.iterator`. Replacing the iterator can change the yielded types and count while leaving every stored element alone:
+A built-in iterable is taken to give what it holds. `[...ids]` is a `[].<uint32>` for a `Set.<uint32>`, and so are the names of a pattern typed, as in `for (const [key, value] of map)`. That proves nothing, and it doesn't count in a file that replaces an iterator ([Spreads and array patterns](spreads-and-patterns.md)). Replacing the iterator can change the yielded types and count while leaving every stored element alone:
 
 ```js
 let xs: [string] = ["stored"];
@@ -3428,16 +3484,20 @@ The completed arm uses `IteratorCompletionValue(R)`: `any` for a discarded `void
 
 There are no per-collection iterator types. TypeScript has ```ArrayIterator```, ```MapIterator```, and ```SetIterator``` because it needs somewhere to put a narrower return type; the shorthand carries that here, so the family stays at three.
 
-The element parameter is **invariant**, in common with every generic in this proposal:
+An iterator gives out its elements and its completion, and takes in what `next` is given. The types say so: `Y` and `R` are covariant and `N` is contravariant, for the protocols and for `Generator` alike, and the element of an `Iterable` is covariant:
 
 ```js
-class Shape {}
-class Circle extends Shape {}
-function draw(xs: Iterable.<Shape>): void {}
-// draw(circles); // TypeError: Iterable.<Circle> is not Iterable.<Shape>
+class Shape { }
+class Circle extends Shape { }
+function draw(xs: Iterable.<Shape>): void { }
+
+const circles: [].<Circle> = [new Circle()];
+draw(circles);                      // an array, a Set, a Span and a Generator of circles
+draw(new Set.<Circle>(circles));
+// const shapes: [].<Shape> = circles;   // TypeError: an array is written through, so it stays invariant
 ```
 
-Covariance would be sound here, since an iterator only produces its element and never accepts one, and it is what C# and Kotlin spend declaration-site variance on. Admitting it is the [generics](generics.md) extension's to make - the same deferral the invariance rule already records - and it can be made later without breaking a program, exactly as .NET added it to ```IEnumerable<T>``` in a later version, because covariance only ever adds legal conversions.
+C# and Kotlin declare the same for these types. Rust has no subclasses, so an `Iterator<Item = T>` matches exactly there. A completion of `void` is one that nobody uses, so a generator that returns something fits where nothing is asked of its completion.
 
 #### Iterator Helpers
 
@@ -3452,7 +3512,7 @@ Each step names a type now that the family exists: ```f()``` is a ```Generator.<
 
 ### Explicit Resource Management
 
-```using``` and ```await using``` declarations accept the same annotations as ```const```. The well-known disposal symbols have typed signatures, and a typed class participates by declaring them:
+```using``` and ```await using``` declarations accept the same annotations as ```const```, and so does the head of a loop over resources. The well-known disposal symbols have typed signatures, and a typed class participates by declaring them:
 
 ```js
 interface Disposable {
@@ -3473,6 +3533,10 @@ class File {
 } // f[Symbol.dispose]() ran here
 
 await using c: Connection = await connect();
+
+for (using f: File of openAll()) {
+  // each file is closed where its step ends
+}
 ```
 
 A ```using``` declaration is a compile-time TypeError when its resource type proves that acquiring a disposable resource cannot succeed. This includes a non-nullish primitive type and an object or class with a declared non-callable ```[Symbol.dispose]``` member, such as ```{ [Symbol.dispose]: uint8 }```. The check includes inherited members at their actual generic specialization and uses a getter's declared result without executing it. A typed class that neither declares nor inherits the member is refused too, its instances being sealed without it.
@@ -3483,7 +3547,9 @@ An explicit annotation supplies that resource type after the initializer crosses
 
 An open object type, ```any```, or an unknown disposal member retains runtime protocol discovery; a type need not list every capability of its values. ```null``` and ```undefined``` remain valid no-op resources. A union is rejected by this check only when every alternative is known to fail, so a nullish alternative, a callable alternative not proved to reject the empty argument list, or an unknown alternative retains the runtime check. A statically callable member permits devirtualization only where the usual method-stability conditions also hold; the annotation does not remove disposal, mutable lookup, or reference-liveness obligations.
 
-For ```await using```, asynchronous acquisition also considers ```[Symbol.asyncDispose]``` and the language's synchronous-disposal fallback. An asynchronous check must follow that protocol rather than requiring an explicit asynchronous member in every annotation.
+For ```await using``` the same check follows the member that the language selects. It reads ```[Symbol.asyncDispose]``` first, and ```[Symbol.dispose]``` where that member is absent, ```null``` or ```undefined```. So a class that declares only ```[Symbol.dispose]()``` can be used with both, one that declares only ```async [Symbol.asyncDispose]()``` needs ```await using```, and ```{ [Symbol.asyncDispose]: uint8 }``` is refused whatever its ```[Symbol.dispose]``` is. An annotation is no reason to leave out the initializer: ```using f: File | null;``` is a Syntax Error, since there would be nothing to dispose.
+
+Disposal can run any code. So after the block that holds a ```using```, and after each step of such a loop, what a test showed about a variable that other code can store to is checked again, as after a call of a function that isn't known.
 
 ### Object Typing
 
@@ -3888,6 +3954,19 @@ Repeated own field definitions share one storage contract per property key and p
 
 A field declared without an initializer takes its type's default value rather than ```undefined```, following the variable declaration section. A typed slot never holds ```undefined``` unless its type says so.
 
+That includes a field whose initializer has yet to run. An initializer that reads a later field, and a base constructor that calls an overridden method, find the default of the field's type, or a TypeError where the type has none. [What a field holds before its class defines it](derived-constructor-initialization.md#what-does-a-field-hold-before-its-class-defines-it)
+
+```js
+class Shape {
+  constructor() { this.describe(); }
+  describe() {}
+}
+class Circle extends Shape {
+  radius: float32 = 2;
+  describe() { this.radius; } // 0 where Shape's constructor calls it, and 2 from then on
+}
+```
+
 ```js
 value class A {
   a: uint8; // 0
@@ -3933,6 +4012,8 @@ Until the constructor's first store the field is uninitialized. It is not yet a 
 | Assigned by its constructor; a read before that throws, and so does the constructor returning without it | What a class with a constructor already looks like | Swift, Kotlin and Dart require a non-nullable property to be initialized by the time its initializer returns. TypeScript's ```strictPropertyInitialization``` checks a constructor's direct assignments. JavaScript's own ```let``` throws when read before its declaration | A check on a read while the instance is being built, and one when the constructor returns | The field never holds a value outside its type, whatever path the constructor took | **Chosen** |
 | The field holds ```undefined``` until assigned | JavaScript as it is | TypeScript without the strict flag; Java's ```null``` | None | A field of type ```Connection``` holds something that is not one | Rejected |
 | A marker on the field, ```late``` or ```!``` | One more word on every such field | Dart's ```late```, Kotlin's ```lateinit```, TypeScript's ```!``` | As the chosen row | As the chosen row where written, and the first row where not | Rejected: the chosen row needs no word |
+
+A field without an annotation has no declared type, like a ```let``` without one, and every value can be stored to it. A read has the type of the initializer until a test or a store says more, so a wrong use of ```count = 0``` as a string is found early. That type proves nothing: ```#cache = null``` can be tested and filled later, and what takes the value takes it as it is. See [fields without an annotation](fields-without-annotations.md).
 
 #### Readonly Fields
 
@@ -4070,7 +4151,7 @@ value class A {
 }
 ```
 
-Static blocks run interleaved with static field initializers in source order, with ```this``` bound to the class. Because a typed static field is created with its type's default value when the class is defined, a static block that runs before the field's initializer observes that default, never ```undefined```:
+Static blocks run interleaved with static field initializers in source order, with ```this``` bound to the class. A typed static field holds its type's default value until its initializer has run, so a static block that runs before it observes that default, never ```undefined```. A field whose type has no default throws a TypeError there:
 
 ```js
 class A {
@@ -4080,6 +4161,24 @@ class A {
   static count: uint32 = 5;
   static {
     A.count; // 5
+  }
+}
+```
+
+The class is a type by the time these run. A static initializer can construct it, test for it, annotate with it, read its layout and hand it to something that takes a ```type```:
+
+```js
+const registry: Map.<type, string> = new Map();
+value class Point {
+  x: float32;
+  y: float32;
+  static origin = new Point();
+  static size = Point.byteLength;                       // 8
+  static isOrigin(p: any) { return p is Point && p === Point.origin; }
+  static checked = Point.isOrigin(Point.origin);        // true
+  static {
+    const first: Point = Point.origin;
+    registry.set(this, 'point');
   }
 }
 ```
@@ -4384,6 +4483,26 @@ function breed(a: Animal): Animal {
 }
 ```
 
+The same holds inside a union, and of a class that implements an interface or fills in an abstract method. A class extends and implements what it writes while its own members are checked:
+
+```js
+interface Chain { next(): Chain | null; }
+class Link implements Chain {
+  next(): Link | null { return null; }
+}
+
+abstract class Shape { abstract scaled(by: float32): Shape; }
+class Circle extends Shape {
+  radius: float32 = 1;
+  scaled(by: float32): Circle {
+    const c = new Circle();
+    c.radius = this.radius * by;
+    return c;
+  }
+}
+new Circle().scaled(2).radius; // 2
+```
+
 Covariance is permitted when the derived return type is assignable to the base's **and no conversion is applied at the return**. Between value types that means the same type, since distinct value types are never assignable. Between metadata parameterizations of one type it means every meta type's ```conversionFactor``` yields ```1``` or is absent. Between reference types it means a subclass. A conversion at the return would make the value depend on the static type of the call site, which is the same hazard the rule above avoids.
 
 That admits class subtyping and metadata refinements that don't change representation:
@@ -4476,6 +4595,8 @@ class Circle extends Shape {
 ```
 
 Without the ```else``` the constructor could end with no ```this```, so it wouldn't compile. No condition is read, so ```if (c) super(1); if (!c) super(2);``` has to be written with an ```else``` too. Each constructor of an overloaded set makes its own call. A constructor that makes it from an arrow function is left to the run time. See [derived constructors](derived-constructor-initialization.md).
+
+A constructor of a plain class can return an object of its own, which ```new``` then gives. The type of the construction includes that object's type, and leaves the class out if every path returns such an object. A singleton that returns its earlier instance and a class that returns a proxy of ```this``` keep the class as their type. See [what a construction gives](constructor-results.md).
 
 ### Implicit SIMD Constructors
 
@@ -4684,10 +4805,10 @@ Partial registration and interface admission have distinct timing. A later parti
 
 ### Sealed Classes
 
-A ```sealed``` class restricts ```extends``` to the module that declares it. The set of direct subclasses is therefore fixed and known when the module finishes evaluating, which lets the compiler treat the class as a closed set of cases:
+A ```sealed``` class restricts ```extends``` to the file that declares it, a module or a script. The set of direct subclasses is therefore fixed, and it is read from the source text: every class there that extends the sealed one counts, whether it is a declaration, a class expression, or a class in a function. So an importer knows the set before anything runs, which lets the compiler treat the class as a closed set of cases:
 
 ```js
-sealed class Node {
+sealed abstract class Node {
   position: uint32;
 }
 class NumberNode extends Node { value: float64; }
@@ -4698,14 +4819,14 @@ class BinaryNode extends Node { op: TokenType; left: Node; right: Node; }
 // class Extra extends Node {} // TypeError: Node is sealed
 ```
 
-A module can export its sealed base and an open child. Another module may extend the child. Extending the base directly is an error, including through a renamed import, a re-export, or a generic application. The module that contains a class expression owns its declaration even when another module calls the enclosing factory. When the superclass comes from a computation, the engine checks the selected constructor after evaluating that expression and before running any subclass elements.
+A module can export its sealed base and an open child. Another module may extend the child. Extending the base directly is an error, including through a renamed import, a re-export, or a generic application. The module that contains a class expression owns its declaration even when another module calls the enclosing factory. When the superclass comes from a computation, the engine checks the selected constructor after evaluating that expression and before running any subclass elements. A script closes its sealed classes where its text ends, so a later script, a module and any ```eval``` that extend one get a TypeError. [The subclasses of a sealed class](sealed-hierarchies.md) compares the alternatives.
 
 
 A sealed class is a reference type: its instances are held and passed by reference, which is what lets a ```Node```-typed field, parameter, or return hold any subclass and a ```switch``` dispatch over them. So the child fields are plainly ```Node```, closing the recursive cycle without a modifier or a sigil — as any class that is not a value class closes it. A value class cannot hold itself, per the type aliases and recursion section, since its optional form ```T | null``` is inline and so still infinite.
 
 Only subclassing is restricted. The class extension syntax above, which appends methods to an existing class, remains available on a sealed class from any module, since it adds no cases. Applying a mixin to a sealed class from outside its module creates a subclass and is therefore a TypeError.
 
-A subclass of a sealed class may itself be sealed or left open. Exhaustiveness, described in the control structures section, is always over the *direct* subclasses; an open direct subclass covers all of its own descendants through the ```instanceof``` test that selects it.
+A subclass of a sealed class may itself be sealed or left open. Exhaustiveness, described in the control structures section, is always over the *direct* subclasses; an open direct subclass covers all of its own descendants through the ```instanceof``` test that selects it. Of a generic sealed class, only the subclasses of the tested application count: with ```class Num extends Result.<uint8>```, a ```switch``` over a ```Result.<string>``` has no case for ```Num```.
 
 A sealed class is the proposal's closed hierarchy. Combined with type objects being values, it gives a sum type without a new construct: the cases are the subclasses, and their type objects are the case labels.
 
@@ -4839,6 +4960,8 @@ const Box = value class <T: type extends value> {
 };
 const a = new Box.<uint8>(0);
 ```
+
+The checker doesn't know what such a class extends when the base comes from a call. A test of a value for the class, or of an instance of it for another class, can then go either way, and in the branch the value has the members of both. See [testing a class whose superclass isn't known](unknown-superclasses.md).
 
 A mixin can take a base as a value or as a reified type argument. This value-class mixin uses the type argument directly in `extends`. Its default derived constructor forwards the arguments supplied to the resulting class.
 
@@ -5167,7 +5290,7 @@ function choose(v: uint8 | string | boolean) {
 
 Parentheses preserve facts, built-in `!` exchanges the two results, a comma expression takes its result facts from its last operand, and a conditional expression joins the corresponding results of its arms. The same facts type the arms of a ternary, including one used as a return value. Operands still run in their usual order: an assignment or call can invalidate an earlier operand's fact.
 
-What a test finds of the members of an object, or of the elements of a tuple, is known of the object's value and leaves its type alone. The object can still be passed, returned and assigned wherever its declared type can, and a store to a member takes what the member is declared to hold. A store to a member of any object, or a call, may have written the member, so it ends what was found.
+What a test finds of the members of an object, or of the elements of a tuple, is known of the object's value and leaves its type alone. The object can still be passed, returned and assigned wherever its declared type can, and a store to a member takes what the member is declared to hold. A member that is declared with a class stays of that class beside what a nested pattern found of it. What was found of a member ends where any other fact about it would, as [below](#what-ends-a-fact).
 
 ```js
 type Reading = { state: 'raw' | 'final', value: uint8 };
@@ -5178,9 +5301,71 @@ function f(r: Reading) {
   if (r is { state: 'raw' }) {
     const s: 'raw' = r.state;
     if (r.state === 'final') {} // TypeError: the state is 'raw' here
-    publish(r); // r is still a Reading
-    if (r.state === 'final') {} // The call may have written it
+    publish(r); // r is still a Reading, and publish is seen to store to its state
+    if (r.state === 'final') {} // so this can succeed
     r.state = 'raw';
+  }
+}
+```
+
+##### What ends a fact
+
+A store to a place, or to an object on its path, ends what is known of the place. So does a call of a function that is seen to make such a store, directly or through a function that it calls in turn. Anything else that may change the place leaves the fact and takes only its proof.
+
+```js
+class Player {
+  pos: Point | null = null;
+  clear(): void { this.pos = null; }
+  move(): void {
+    if (this.pos === null) { return; }
+    this.pos.x += 1;
+    console.log('moved');
+    this.pos.y += 1;            // still a Point, checked when this runs
+    if (this.pos === null) {}   // allowed: the call may have changed it
+    this.clear();
+    this.pos.x = 0;             // TypeError: clear stores null
+  }
+}
+```
+
+So a fact has two strengths. It always types its place: a wrong use is an early error, and completion offers the members of the type. Where it is *proved* as well, no value the program can store contradicts it, and only then does it make a later test an error or leave out a check. These facts aren't proved:
+
+- One that other code could have made false: about a member, or about a variable that a function writes, after a call, an accessor, a conversion of an object, an iteration, an ```await``` or a ```yield```.
+- One from a test that the program could have replaced, such as ```instanceof``` and ```Array.isArray```. A file that replaces the test itself gets no fact from it.
+- One about an accessor, which can answer the next read with another value.
+- One from a store whose value is only declared to be of its type, such as the result of ```text.trim()```.
+
+A value that turns out to be something else is stopped by the check of the typed place that takes it. [Two strengths of a fact](narrowing-strengths.md) weighs the alternatives.
+
+**In generic code.** A union that has a type parameter in it is narrowed like any other. A test for a type that is made of the parameter leaves that type, and a test for a class leaves the class with the arguments that it has there:
+
+```js
+function flat<T: type>(x: T | Node.<T> | null, other: T): T {
+  if (x === null) return other;
+  return x is Node.<T> ? x.value : x;      // x is a Node.<T>, and then a T
+}
+function area<T: type>(s: Shape.<T>): T | null {
+  return s is Circle.<T> ? s.r : null;     // for class Circle<T: type> extends Shape.<T>
+}
+```
+
+Nothing is said about `T` itself, which can be any type: no test of a plain `T` is dead.
+
+**What a callback lets through.** The elements that `filter` keeps, and the one that `find` or `findLast` gives, are known to have passed the test of the callback, as [the methods of typed arrays](array-methods.md#what-is-known-of-the-elements-that-filter-keeps) describe.
+
+**In a function, and in a loop.** The body of a function runs later, so it keeps only the facts that nothing can change once the function is made: those about a ```const```, about a variable whose last store comes before, and about a ```readonly``` field. Everything else has its declared type there, which is what makes a flag that two functions share work. A callback that an array runs during the call, such as that of ```forEach``` or ```map```, is checked like the body of a loop at that place instead. A loop, a ```catch``` and a ```finally``` start with what everything in the loop or in the ```try``` block leaves of the facts before.
+
+```js
+let open: boolean = false;
+function toggle(): void { open = !open; }
+function label(): string { return open ? 'Close' : 'Open'; } // both can happen
+
+class Report {
+  log: Logger | null = null;
+  print(lines: [].<string>, later: (f: () => void) => void): void {
+    if (this.log === null) { return; }
+    lines.forEach((line) => this.log.write(line)); // runs now
+    later(() => this.log.write('end'));            // TypeError: may be null by then
   }
 }
 ```
@@ -5203,7 +5388,7 @@ Successful built-in strict equality can retain a relation between its two captur
 
 Comparing two `typeof` results filters each source to members with compatible tags on the equal edge. On the unequal edge, exclude a tag only when the other source has that single possible tag. This also applies to nonliteral `typeof` switch labels, with label effects and fallthrough joins. Equal tags neither equate values nor collapse numeric families or the Object/null distinction.
 
-An established original `Object.is` call can provide compatible primitive-domain and singleton evidence. String equality and exclusion propagate; success against Number NaN selects NaN. Success against negative zero identifies that zero, but failure excludes only its sign and leaves positive zero possible. No Number argument adopts a sized numeric family merely because it is passed to `Object.is`. Keep finer distinctions conservative when they cannot be represented, including decimal cohorts. Intrinsic identity must be proved separately for each producer and consumer.
+An established original `Object.is` call can provide compatible primitive-domain and singleton evidence. String equality and exclusion propagate; success against Number NaN selects NaN. Success against negative zero identifies that zero, but failure excludes only its sign and leaves positive zero possible. No Number argument adopts a sized numeric family merely because it is passed to `Object.is`. Keep finer distinctions conservative when they cannot be represented, including decimal cohorts. Intrinsic identity must be proved separately for each producer and consumer. `Object.is(x, null)` and `Object.is(x, undefined)` narrow as `x === null` does.
 
 Immutable object destructuring preserves each participating, identity-preserving primitive data copy's current evidence, including renamed and nested bindings. A later key, getter, default or rest collection can invalidate the source relation without changing an earlier snapshot. Unknown accessors and conversions supply no such relation. Array destructuring follows its iterator and gains no indexed-source relation from this rule.
 
@@ -5211,7 +5396,7 @@ A successful structural type test or member pattern can refine the corresponding
 
 A built-in ordered comparison filters existing source members when a whole member's domain determines the answer. In `x: 1 | 2 | 3`, `x < 2` leaves only `1` on its true edge. Partially overlapping broad members retain their types: this does not infer intervals for `x: uint8`, solve arbitrary arithmetic relations, or add literal-union switch exhaustiveness. Selected operator dispatch, exact values, NaN and the existing numeric-family rules still govern the proof.
 
-An `in` test accepts an established singleton String key, including a constant alias, for the existing typed-storage presence judgment. Broad or multiple-key operands and structural annotations alone stay conservative. Parentheses around an `instanceof` constructor preserve recognition; an immutable constructor alias may carry its proved constructor origin. Custom or replaced instance hooks and unknown constructor selection supply no nominal implication merely from a callable signature.
+An `in` test accepts an established singleton String key, including a constant alias, for the existing typed-storage presence judgment. Broad or multiple-key operands and structural annotations alone stay conservative. Parentheses around an `instanceof` constructor preserve recognition; an immutable constructor alias may carry its proved constructor origin. Unknown constructor selection supplies no nominal implication merely from a callable signature. A class with its own `static [Symbol.hasInstance]` narrows by what the hook declares: `v is P` leaves a `P`, and any other result says nothing. `instanceof` tests the class alone, so a `Map.<string, uint8>` stays in the branch of `x instanceof Map`. A built-in instance test narrows without a proof that nothing replaced it, and then it is no proof either.
 
 A computed object property with an established constant String key participates like its dot spelling: `x["tag"] === "a"` can discriminate a union as `x.tag === "a"` does, including an immutable constant naming the key. This requires no unknown evaluation or coercion. Property identity and invalidation are shared, while `x["a.b"]` remains distinct from `x.a.b`. Dynamic array elements keep their existing path restrictions.
 
@@ -5247,7 +5432,7 @@ When an ordinary `do` expression supplies a test result, its normal completion v
 
 Switch parentheses preserve dispatch facts, including `switch ((typeof x))` and `switch ((true))`. A constant range case wholly outside the current numeric domain is an early error: `case 300..<400` cannot match a narrowed `uint8`. Partial overlap, unknown bounds, and the existing switch exhaustiveness rules are unchanged.
 
-An assignment may retain an existing fact when the established stored result remains within it. It still checks the destination's declared type and invalidates descendants; replacing a captured property prefix cannot refine the replacement object. This does not infer a new fact merely from an assignment. Tagged calls use their selected predicate or assertion contract with the cooked strings as the first argument and substitutions in evaluation order. Later substitutions that change the target invalidate the captured argument's fact. Metadata comparisons apply to stable property paths and parenthesized places too, with mirrored operators when the constant is on the left and ordinary write and scope invalidation.
+An assignment may retain an existing fact when the established stored result remains within it. It still checks the destination's declared type and invalidates descendants; replacing a captured property prefix cannot refine the replacement object. An assignment also says what its target holds from there on: the part of its declared type that the stored value is declared to be of. After `if (this.rows === null) { this.rows = load(); }`, and after `this.rows ??= load()`, `this.rows` is no longer `null`, and the value of `a ??= b` holds no `null` of `a`. The default of a parameter counts as such a store. Storing an `any` says nothing. A built-in function returns what its specification says ([the list](standardlibrary.md#results-of-built-in-functions)). Tagged calls use their selected predicate or assertion contract with the cooked strings as the first argument and substitutions in evaluation order. Later substitutions that change the target invalidate the captured argument's fact. Metadata comparisons apply to stable property paths and parenthesized places too, with mirrored operators when the constant is on the left and ordinary write and scope invalidation.
 
 
 Only feasible answers enter a result join. In `if ((x is uint8) || false)`, the `false` operand cannot supply a true result, so the body retains `x: uint8`. Likewise, the false result of `(x is uint8) && true` excludes `uint8`, and `(x is uint8) ? true : false` preserves both predicate outcomes. A missing fact on a reachable path is still unknown. Literal idioms such as `while (true)` keep their existing exception.
@@ -5287,6 +5472,21 @@ A proved initialization or store establishes the domain of the value now held, a
 The present-left path of `b ?? fallback` is partitioned by its own truthy and falsy values before joining the fallback's results. On the false edge of `b ?? true`, a `boolean | null` binding is `false`; on the false edge of `b ?? false`, null remains possible. Optional-result correlation also survives an established `typeof` mapping: `typeof o?.tag === "string"` excludes a skipped receiver, while the `"undefined"` tag can come from either a skipped link or a present undefined property. Receiver and label effects still invalidate stale origins.
 
 Generic branch evidence is separate from parameter identity. A `T` bounded by `boolean` keeps that `T` identity after `if (x)`, while a proof domain records that the value on that edge is true. Returning `x` as `T` and storing another `T` retain their contracts. A replacement ends the earlier value proof; an unknown bound alone settles nothing.
+
+In a union, a test rules out alternatives also where they mention a type parameter, and leaves the others as they are written:
+
+```js
+function last<T: type>(node: Node.<T>): T { // class Node<T: type> { value: T; next: Node.<T> | null = null; … }
+  while (node.next !== null) {
+    node = node.next;                       // a Node.<T>
+  }
+  return node.value;
+}
+function valueOr<T: type>(x: T | null, other: T): T {
+  if (x === null) { return other; }
+  return x;                                 // a T, also where T has null among its values
+}
+```
 
 Proved library predicates and property-presence tests classify domain members independently. Always-true members survive the true edge, always-false members the false edge, and unknown members both. This uses the proved intrinsic and argument contract, not a method's spelling. For `A | B`, where typed `A` always has field `x`, a false `"x" in value` excludes `A`; a true answer need not exclude `B`, since a subclass or prototype may provide `x`.
 
@@ -5345,9 +5545,9 @@ switch (b) {
 }
 ```
 
-An enum switch follows declaration identity through transparent type aliases, typed member reads and typed call results. Each case label resolves in its own scope and must belong to that declaration, even if another enum has the same spelling. Names sharing one enum value need coverage of that value only once. A primitive underlying type or `any` does not identify an enum.
+An enum switch follows declaration identity through transparent type aliases, typed member reads and typed call results. Each case label resolves in its own scope, and an enumerator in one must belong to that declaration, even if another enum has the same spelling. Names sharing one enum value need coverage of that value only once. A primitive underlying type or `any` does not identify an enum.
 
-When the switch expression is enum-typed, case labels must be enumerators of that enum, and the compiler checks exhaustiveness: a switch over an enum with no ```default``` must list every enumerator or it's a compile-time TypeError. Adding an enumerator later then surfaces every switch that needs updating. The converse holds too: a ```default``` after a case for every enumerator can never be taken, so it's a compile-time TypeError, as it is after a case for every subclass of a ```sealed abstract class```. A ```match``` reads it the same way. So is a second case for an enumerator's value, which an earlier case has already taken. The enumerators narrow outside a ```switch``` too: after ```if (a === Count.Zero) return;``` the binding is ```Count.One``` or ```Count.Two```, and a comparison with a value no enumerator has, or a truthiness test every enumerator settles, is a compile-time TypeError.
+When the switch expression is enum-typed, a case label is an enumerator of that enum, written with the enum's name, with a copy like ```const K = Count```, or through a ```const { Zero } = Count```. A label known to be anything else is a compile-time TypeError. One that may hold an enumerator, like ```case limits.top```, is compared when it runs and covers nothing. [Which declaration does an expression stand for?](denoted-declarations.md) has the rule, which classes and aliases follow too. The compiler checks exhaustiveness: a switch over an enum with no ```default``` must list every enumerator or it's a compile-time TypeError. Adding an enumerator later then surfaces every switch that needs updating. ```null``` or ```undefined``` beside the enum is one more case, so a switch over a ```Count | null``` needs a ```case null``` as well ([why](enum-closed-set.md#a-switch-over-a-value-that-may-be-missing)). The converse holds too: a ```default``` after a case for every enumerator can never be taken, so it's a compile-time TypeError, as it is after a case for every subclass of a ```sealed abstract class```. A ```match``` reads it the same way. So is a second case for an enumerator's value, which an earlier case has already taken. The enumerators narrow outside a ```switch``` too: after ```if (a === Count.Zero) return;``` the binding is ```Count.One``` or ```Count.Two```, and a comparison with a value no enumerator has, or a truthiness test every enumerator settles, is a compile-time TypeError. A ```switch``` after that test needs no case for ```Count.Zero```. In the same way ```switch (shape.kind)``` needs a case for each kind that the members of a union have, and no other: with ```type Shape = { kind: Kind.Circle, r: float64 } | { kind: Kind.Square, side: float64 }``` those are the two, whatever else ```Kind``` lists.
 
 ```js
 enum Count { Zero, One, Two };
@@ -5361,7 +5561,7 @@ switch (a) {
 }
 ```
 
-When the switch expression's static type is a sealed class, the case labels are type objects rather than values. Each case is an ```instanceof``` test evaluated in source order, the matched case narrows the expression to that type, and a switch with no ```default``` must cover every direct subclass. This makes a sealed hierarchy exhaustive in the same way an enum is: adding a subclass turns every such switch into a compile-time TypeError until it's handled. A case for a class an earlier case already covers, or for a class outside the hierarchy, can never be selected and is a compile-time TypeError, and outside a ```switch``` the direct subclasses of a ```sealed abstract``` class narrow as cases do: past an ```instanceof``` test whose branch returns, the binding is one of the other subclasses.
+When the value of the switch expression can be an instance of a sealed class, a case label that names a class is an ```instanceof``` test. The labels are tested in source order, the matched case narrows the expression to that type, and a switch with no ```default``` must cover every direct subclass. This makes a sealed hierarchy exhaustive in the same way an enum is: adding a subclass turns every such switch into a compile-time TypeError until it's handled. A test before the switch takes its subclass out, so after ```if (node instanceof NumberNode) return;``` the other two are left to cover. ```null``` or ```undefined``` beside the class is one more case. [Which labels test for a class?](sealed-hierarchies.md#which-labels-test-for-a-class-and-what-do-they-have-to-cover) weighs that rule. A subclass that no label can name, such as the class of ```() => class extends Node {}```, makes the ```default``` necessary. An instance of a subclass that the source text doesn't show, made by a mixin or by ```Object.create(Node.prototype)```, is taken by no case; a switch that covers the class by its labels then throws a TypeError, as a ```match``` does. A case for a class an earlier case already covers, or for a class outside the hierarchy, can never be selected and is a compile-time TypeError, and outside a ```switch``` the direct subclasses of a ```sealed abstract``` class narrow as cases do: past an ```instanceof``` test whose branch returns, the binding is one of the other subclasses.
 
 ```js
 function evaluate(node: Node): float64 {
@@ -5375,6 +5575,8 @@ function evaluate(node: Node): float64 {
   } // Exhaustive over Node's direct subclasses, so no default and no trailing return
 }
 ```
+
+Over any other class, a label that names one is a compile-time TypeError, since no instance is equal to its class: ```match``` and ```is``` test for any type.
 
 A ```default``` clause disables the check, as with enums. Since the sealed class itself may be instantiable, it's a valid case label for its own instances and must be listed when it is:
 
@@ -5396,7 +5598,7 @@ A ```switch``` that has outgrown its labels - wanting destructuring, guards, or 
 A statement *diverges* when no path of control through it completes normally. The analysis composes statement completions and established immediate call-result contracts, without executing code or analyzing arbitrary callee bodies:
 
 - ```return```, ```throw```, and a ```break``` or ```continue``` targeting an enclosing statement diverge.
-- An evaluated call with an established selected `never` result has no normal successor, while its possible exception still reaches handlers and finalizers. Unknown or returning alternatives prevent this proof; a Promise or generator containing `never` is still a normally returned object.
+- An evaluated call with an established selected `never` result has no normal successor, while its possible exception still reaches handlers and finalizers. Unknown or returning alternatives prevent this proof; a Promise or generator containing `never` is still a normally returned object. A function that a script declares can be replaced by code that isn't known, so after such code a call of it proves nothing; it still counts as [the end of its path](replaceable-never.md) wherever a program would otherwise be refused, and the checks that rest on it stay in the program.
 - A block diverges when any statement in it diverges.
 - An ```if``` diverges when it has an ```else``` and both branches diverge.
 - A ```switch``` diverges when it's exhaustive - every enumerator, every direct subclass, or a ```default``` - and every case clause diverges.
@@ -5697,7 +5899,7 @@ Registered symbols from ```Symbol.for``` remain a TypeError, as they do today. U
 
 The following global objects could be used as types:
 
-```AggregateError```, ```ArrayBuffer```, ```AsyncDisposableStack```, ```AsyncIterator```, ```DataView```, ```Date```, ```DisposableStack```, ```Error```, ```EvalError```, ```FinalizationRegistry```, ```Iterator```, ```Map```, ```Promise```, ```Proxy```, ```RangeError```, ```ReferenceError```, ```RegExp```, ```Set```, ```SharedArrayBuffer```, ```Symbol```, ```SyntaxError```, ```Temporal```, ```TypeError```, ```URIError```, ```WeakMap```, ```WeakRef```, ```WeakSet```
+```AggregateError```, ```ArrayBuffer```, ```AsyncDisposableStack```, ```AsyncIterator```, ```DataView```, ```Date```, ```DisposableStack```, ```Error```, ```EvalError```, ```FinalizationRegistry```, ```Iterator```, ```Map```, ```Promise```, ```Proxy```, ```RangeError```, ```ReferenceError```, ```RegExp```, ```Set```, ```SharedArrayBuffer```, ```SuppressedError```, ```Symbol```, ```SyntaxError```, ```Temporal```, ```TypeError```, ```URIError```, ```WeakMap```, ```WeakRef```, ```WeakSet```
 
 ## Extensions
 
@@ -5905,9 +6107,9 @@ Checking follows the same line as the syntax: code that uses none of this propos
 Checked code adds two kinds of error that plain JavaScript never sees:
 
 - Tests whose result the types already settle, such as ```if ([])```, ```for (const x of [])``` or a repeated ```else if (a < b)```. Outside checked code they run as they always have.
-- The contracts this proposal gives things JavaScript already has: the typed signatures of built-in methods (```[1, 2, 3].includes("2")```), stores to built-in accessors (```new Map().size = 4```), the object operand of ```in``` and ```instanceof```, calls of values that are not callable, and overload sets from duplicate function declarations. Outside checked code these keep JavaScript's behaviour, run-time errors included, and duplicate declarations keep the rule that the later one wins. An overload set forms when at least one declaration of the name is checked code; an unannotated declaration then joins it as a fallback.
+- The contracts this proposal gives things JavaScript already has: the typed signatures of built-in methods (```[1, 2, 3].includes("2")```), stores to built-in accessors (```new Map().size = 4```), the operands of arithmetic, the value that a loop, a spread or a pattern iterates, the object operand of ```in``` and ```instanceof```, calls of values that are not callable, and overload sets from duplicate function declarations. Outside checked code these keep JavaScript's behaviour, run-time errors included, and duplicate declarations keep the rule that the later one wins. An overload set forms when at least one declaration of the name is checked code; an unannotated declaration then joins it as a fallback.
 
-Errors about declared types, and about the globals this proposal adds (```uint8("hello")```, ```new uint8()```), apply everywhere, since no existing program can reach them.
+Errors about declared types, and about the globals this proposal adds (```uint8("hello")```, ```new uint8()```), apply everywhere, since no existing program can reach them. A type that was only worked out from plain code isn't a declared one, so ```function f() { return 1; } f = null;``` runs as it always has, and so does a function that returns a mocked ```Date.now()```. [Code without types](plain-code.md) shows what plain code meets when it uses typed code.
 
 ```js
 if ([]) {}                                            // Fine: no proposal syntax, so it behaves as today

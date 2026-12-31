@@ -156,7 +156,7 @@ export class PacketWriter<Size: uint32 = 1400, HeaderSize: uint32 = 16, BufferBi
 	@doc('Writes a length-prefixed ASCII string. A non-ASCII character fails the uint.<7> cast with a TypeError.')
 	write<string, LengthType: type extends uint.<_> = uint16>(value: string): PacketWriter {
 		this.write.<LengthType>(LengthType(value.length));
-		for (let index: uint64 = 0; index < uint64(value.length); ++index) {
+		for (let index = 0; index < value.length; ++index) {
 			this.write.<uint.<7>>(uint.<7>(value.charCodeAt(index)));
 		}
 		return this;
@@ -293,7 +293,7 @@ export class PacketReader<Size: uint32 = 1400, HeaderSize: uint32 = 16, BufferBi
 	@doc('Reads an exact 64-bit float.')
 	read<float64>(): float64 where BufferBits >= 64 {
 		let scratch: [1].<uint64>;
-		scratch[0] = this.#readBits(64);
+		scratch[0] = uint64(this.#readBits(64));
 		return Span.<float64>(scratch)[0];
 	}
 

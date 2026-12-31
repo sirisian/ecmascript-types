@@ -81,6 +81,9 @@ selecting an alternative alone still tests the same input.
 | `type A = [A, uint8] \| null` | Nullable | A tuple position | Accept |
 | `type A = [].<A>` | Dynamic | An element | Accept |
 | `type A = (A) => uint8` | Callable | A parameter | Accept |
+| `type A = { v: uint8 } \| { l: A, r: A }` | Several layouts, so a reference | A property | Accept |
+| `type A = { [name: string]: A }` | A table of entries | The value of an entry | Accept |
+| `type A = { l: A } \| { l: A }` | Infinite inline, being one type | A property | Reject for layout |
 
 Canonicalize a completed graph by retaining each edge to the result for
 its input record. A reduction may change the kind at the end of that edge.
@@ -90,6 +93,44 @@ such union once. Crossing a property, element or signature starts a new
 position. In `type U = { x: U | null } | { y: U | null }` each property
 admits both objects and `null`. Neither property can borrow a partially
 filled list from the other.
+
+### Unions that leave a choice
+
+```js
+type Expr = { k: 'num', v: float64 } | { k: 'sum', l: Expr, r: Expr };
+type Dir = { [name: string]: Dir };
+function value(e: Expr): float64 { return e.k === 'num' ? e.v : value(e.l) + value(e.r); }
+value({ k: 'sum', l: { k: 'num', v: 1.5 }, r: { k: 'num', v: 2 } }); // 3.5
+```
+
+A union with `null` used to break the layout, and a union of object types did
+not. An expression tree is the first type that a program with tagged unions
+writes, and it was refused unless each of its fields repeated the whole union
+with `| null`, or the members were classes.
+
+What a valid rule must do:
+
+- **A value exists.** The cycle can end: a member, `null` or an empty table can
+  stand where the type names itself.
+- **The layout is finite.** A union of several types has no single layout, so
+  [memory layout](memorylayout.md) already stores it by reference. A nullable
+  value class is the one union that is inline.
+- **One rule for each spelling.** The order of the members, a tag, or an alias
+  for a member changes nothing.
+- **Nothing else is let in.** `{ l: A } | { l: A }` is one type written twice.
+
+| Direction | Ergonomics | Prior art | Real-engine cost | Correctness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| Only a union with `null` breaks the layout | A wrong guess costs a rewrite with classes, and the message speaks of a layout that an object type does not have in the program. | Rust refuses `enum E { Num(f64), Sum(E, E) }` and asks for `Box`, because its enum is inline. An object type here is a reference already. | None. | Contradicts the table of layouts, which says reference for the same union. | Reject: what the rule was. |
+| A union with a member that does not mention the type | Accepts the tree above. `{ l: A } \| { r: A }` is refused although a cyclic object is one of its values. | Rust and Haskell do not ask for a base case. Rust's `struct A(Box<A>)` is accepted too. | A second walk for each union. | Sound, but it asks whether a finite value exists, and no other cycle is asked that. | Reject. |
+| Every union, a repeated member too | Simple to state. | TypeScript accepts it. | None. | `{ l: A } \| { l: A }` is `{ l: A }`, which is refused, so two spellings of one type would differ. | Reject. |
+| Every cycle through a property, as object types are references | Nothing is ever refused. | TypeScript accepts `type A = { a: A }`. | None. | The alias has no value that a literal can write, and Rust's rule that this proposal follows refuses it. | Reject: a separate question, and the refusal finds a mistake. |
+| A union that leaves a choice between types, and an index signature | The tree and the table are written as in TypeScript. | TypeScript's results for these. Swift's `indirect enum` is the same reference, written by hand. | The members are compared once, when the type is formed. | Follows from the layout that the union has. | Choose. |
+
+A value class that holds itself in a union with another class is a reference for
+the same reason, in either order of the two: `value class Node { next: Node |
+Leaf; }` is accepted, and `Node | null` is not. A field that has no layout of its
+own, such as a `string`, does not hide such a cycle.
 
 ## Cyclic inputs
 

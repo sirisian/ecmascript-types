@@ -1,6 +1,6 @@
 # Range and synchronous iterator flattening
 
-`flatMap` receives `(value: I, index: uint64) => R`. A range contributes its cursor item `I` under [range-iterator-results.md](range-iterator-results.md); an established helper-bearing synchronous iterator contributes its item. Establish those callback inputs before inferring `R`, as for [map](range-lazy-helpers.md). Derive the flattened item `F` from the reached iteration protocol of `R`. The result is a helper-bearing synchronous iterator with item `F`, `undefined` completion and optional `any` input to `next`. Its self-iteration has the same protocol arguments. The inner iterator's terminal value is discarded.
+`flatMap` receives `(value: I, index: number) => R`. A range contributes its cursor item `I` under [range-iterator-results.md](range-iterator-results.md); an established helper-bearing synchronous iterator contributes its item. Establish those callback inputs before inferring `R`, as for [map](range-lazy-helpers.md). Derive the flattened item `F` from the reached iteration protocol of `R`. The result is a helper-bearing synchronous iterator with item `F`, `undefined` completion and optional `any` input to `next`. Its self-iteration has the same protocol arguments. The inner iterator's terminal value is discarded.
 
 ## Eligibility and item contribution
 

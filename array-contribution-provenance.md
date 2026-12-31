@@ -14,7 +14,7 @@ The array contribution anchors `make`, which publishes `[].<string>`. Naming the
 
 Literal-only elements, elisions and an annotation used only to select literal arms supply no anchor. An explicit `any` retains its ordinary erasure. Under the existing array-literal Static Type rule, an unknown element or spread contribution makes the literal's result unknown, even beside another annotated element. Empty arrays retain the existing unknown-result rule. Provenance does not create a tuple shape or fixed extent from an array literal's initial length.
 
-For a spread, first determine the static iteration contribution. Retain declaration provenance only through a known contribution of the selected protocol. A mutable Array or tuple storage annotation does not constrain a replaceable `Symbol.iterator`, its yielded types or its count. An immutable tuple Composite can supply the sequence its iteration rule guarantees. A declared structural iteration protocol can supply its yielded type without supplying a count. Do not read an iterator hook or run an iterator to discover this information.
+For a spread, first determine the static iteration contribution. Retain declaration provenance only through a known contribution of the selected protocol. A mutable Array or tuple storage annotation does not constrain a replaceable `Symbol.iterator`, its yielded types or its count. What it holds types the spread [without proof](spreads-and-patterns.md), and is no provenance. An immutable tuple Composite can supply the sequence its iteration rule guarantees. A declared structural iteration protocol can supply its yielded type without supplying a count. Do not read an iterator hook or run an iterator to discover this information.
 
 ## Requirements and decision
 

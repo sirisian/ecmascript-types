@@ -138,3 +138,27 @@ This refinement needs both source context and transport. Accepting an adopted `U
 Primary references for this refinement: [Rust call expressions](https://doc.rust-lang.org/reference/expressions/call-expr.html), [Rust enum constructors](https://doc.rust-lang.org/reference/items/enumerations.html), [TypeScript contextual typing](https://www.typescriptlang.org/docs/handbook/type-inference.html#contextual-typing), and [ECMAScript FunctionDeclarationInstantiation](https://tc39.es/ecma262/multipage/ecmascript-language-functions-and-classes.html#sec-functiondeclarationinstantiation). The proposed occurrence transport and its performance assessment are design inferences, not claims that these languages implement runtime structural adoption.
 
 Class-field initializer transport and admission, including private and auto-accessor backing fields, are specified in [Construction at class-field initialization](field-initializer-construction.md).
+
+## A function literal at a union
+
+A function literal on its own follows the same rule as one that is a member. The usual union is a function type with `null`:
+
+```js
+class Button {
+  onclick: ((x: uint16, y: uint16) => boolean) | null = null;
+}
+const button = new Button();
+button.onclick = (x, y) => x > y;                // x and y are uint16
+let next: (() => uint8) | null = () => 1;        // the 1 is a uint8
+let pick: ((x: uint8) => uint8) | ((s: string) => string) = (s) => s.trim();   // s is a string
+```
+
+The union offers the literal its function members. A single one gives its signature for whatever the literal leaves open. Of several, those are left whose parameters and result fit the literal and under which its body is well formed. If one is left, the literal has its signature. If several are left, the literal is a value of each of them, and it takes a parameter's type or its result from them where they agree. If none is left, that is an early error.
+
+| Direction | Ergonomics and wrong-guess cost | Prior art, including Rust | Real-engine performance | Correctness and liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| **The function members, by the rule for an object literal** | `x` and `y` complete, and `onclick = (e) => …` is typed as people expect | TypeScript and Kotlin give a lambda its types through `null`. Rust does so through `Some(Box::new(…))` | None: decided while checking | One rule for a function on its own and as a member. A literal that fits two members is accepted as a value of both, as an object literal is | **Chosen.** |
+| The signature that all function members share, or none | The same, for the unions that people write | TypeScript, when the members differ only in their results | None | Sound, and gives up on a union whose members differ in a parameter | Rejected, as runner-up. |
+| The first that fits, in the union's own order | The order decides without a word | None found | None | Consistent with array literals, and not with object literals | Rejected. |
+| A single function member, and none if there are two | The author writes the types for the rare union | C#, for a lambda that fits two overloads | None | Sound | Rejected. |
+| No context where the union has another member | No completion for the usual form of an event handler, and a wrong use of `x` passes the check | None found | None | `(x) => …` would be typed at `(x: uint8) => void` and untyped at the same type with `null` | Rejected. |

@@ -1,5 +1,7 @@
 # Local aliases and multiple inferred result dependencies
 
+The class itself is no longer among these dependencies. A type that was worked out names a class that a function makes again by its declaration, and nothing about the class travels with a value; [escaped-local-class-results.md](escaped-local-class-results.md) has that decision and the reasons. So the examples below run as they did, by a simpler rule. What a value still brings along is the Symbol of a computed key, and the scope that a `where` clause of a signature reads.
+
 A value-preserving alias does not change the result contract of its callee. Multiple return sites do not lose a dependency merely because they contribute separately. The following should preserve the class captured by `convert` through both returns:
 
 ```javascript

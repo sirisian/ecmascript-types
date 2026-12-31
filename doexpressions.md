@@ -46,7 +46,23 @@ do { while (c) { work() } };             // Error: ends in a loop
 do { if (c) { while (i) { f() } } else { 42 } };  // Error: a branch ends in a loop
 ```
 
-A `var` is allowed anywhere but last, and hoists to the enclosing function as it always does. It is an error inside a `do` in a parameter expression, where there is no function body for it to hoist into yet.
+A `var` is allowed anywhere but last, and hoists to the enclosing function as it always does. In a class, the function of a field's initializer is the initializer itself, and that of a computed name or of what follows `extends` is the one around the class. It is an error inside a `do` in a parameter expression, where there is no function body for it to hoist into yet. A block arm of a `match` follows the same rules.
+
+A `constant` block keeps its `var` to itself. It runs once for the whole program, so a variable of the function around it would be set by the first call and `undefined` in every later one.
+
+| Must hold | Hoist it | Its own `var` scope | Syntax Error | Treat it as `let` |
+| --- | --- | --- | --- | --- |
+| The block writes nothing outside itself | No | Yes | Yes | Yes |
+| Each call of the function sees the same thing | No, only the first call sets it | Yes | Yes | Yes |
+| Copied code such as `for (var i ...)` works | Yes | Yes | No | Mostly |
+| `var` keeps its usual meaning inside the block | Yes | Yes | Yes | No |
+
+| Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness | Other | Decision |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Give the block its own `var` scope** | Copied code works and nothing leaks | A class static block has its own. Rust's `const { }` block allows its own `let mut` and refuses outer locals (E0435) | The block runs once. Its variables never reach the function's frame | Keeps the block closed. The `var` is a binding declared within it | Two blocks can use one name | **Chosen** |
+| Hoist it, as in `do` | The outer variable is set by the first call only | `do` expressions here | One more variable in the function | The block would write outside itself, though it must be closed | - | Rejected |
+| Make it a Syntax Error | The message can suggest `let` | A parameter's `do` refuses `var`, having nowhere to hoist it | Nothing to do | Sound, but refuses code that does no harm | Easy to relax later | Rejected, as runner-up. Here there is somewhere to put it |
+| Treat it as a `let` | Works, until a second `var` of one name is an error | None found | As the first | Gives `var` a second meaning | - | Rejected |
 
 ## The Type
 
@@ -177,7 +193,7 @@ A `do *` is a `Generator.<Y, R, N>`, and since there is no annotation site the t
 
 - **`Y`**, the yield type, is the union of what the body yields: each `yield` operand's type, and for a `yield*`, the yield type of its operand.
 - **`R`**, the return type, is the union of the `return` operands, or `void` where there are none.
-- **`N`**, the next type, is `void` unless a contextual type supplies it. Nothing in a body determines what a caller will send to `next`, so a body that reads a `yield` expression's value without a contextual type is reading a `void` - the same diagnosis an unannotated `function*` gets, with the same fix.
+- **`N`**, the next type, is `void` unless a contextual type supplies it. Nothing in a body determines what a caller will send to `next`, so a body that reads a `yield` expression's value without a contextual type is reading a `void`, and the fix is to annotate the place that the generator goes to. An unannotated `function*` can be sent any value instead, because plain JavaScript that sends one has to go on working. A `do *` is new, so no such program exists.
 
 ```js
 const merged = do * { yield* head(); yield* tail(); };  // Generator.<H | T, void, void>

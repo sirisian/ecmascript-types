@@ -40,28 +40,28 @@ The alternative that other languages reach for, and this one shouldn't, is the *
 ```js
 class SoA<T: type, Length: uint32 = 0> {
 	constructor() { /* … */ }
-	constructor(length: uint32) { /* … */ } // Growable arrays only
+	constructor(length: number) { /* … */ } // Growable arrays only
 	// A call on the type is a view over existing bytes, as Span.<T>(buffer, ...) is, and takes the
 	// same arguments. Fixed Length only:
-	//   SoA.<T, Length>(buffer: ArrayBuffer | SharedArrayBuffer | [].<any>, byteOffset: uint32 = 0)
+	//   SoA.<T, Length>(buffer: ArrayBuffer | SharedArrayBuffer | [].<any>, byteOffset: number = 0)
 
-	get length(): uint32 { /* … */ return 0; }
-	get capacity(): uint32 { /* … */ return 0; } // Growable arrays; the allocation backing every column
-	get byteLength(): uint32 { /* … */ return 0; }
+	get length(): number { /* … */ return 0; }
+	get capacity(): number { /* … */ return 0; } // Growable arrays; the allocation backing every column
+	get byteLength(): number { /* … */ return 0; }
 	get fields(): Fields.<T> { /* … */ return undefined; }
 
-	push(value: T): uint32 { /* … */ return 0; }
+	push(value: T): number { /* … */ return 0; }
 	pop(): T | undefined { /* … */ return undefined; }
-	reserve(n: uint32): void { /* … */ } // Grow every column to hold at least n elements
+	reserve(n: number): void { /* … */ } // Grow every column to hold at least n elements
 	fill(value: T): SoA.<T, Length> { /* … */ return undefined; }
 	*operator...(): T { /* … */ return undefined; }
 
 	static from<T: type>(values: [].<T>): SoA.<T> { /* … */ return undefined; }
-	static withCapacity<T: type>(n: uint32): SoA.<T> { /* … */ return undefined; } // Empty, capacity >= n
+	static withCapacity<T: type>(n: number): SoA.<T> { /* … */ return undefined; } // Empty, capacity >= n
 	toArray(): [].<T> { /* … */ return []; }
 
-	static get elementByteLength(): uint32 { /* … */ return 0; } // Per element, summed over the columns
-	static get alignment(): uint32 { /* … */ return 0; }
+	static get elementByteLength(): number { /* … */ return 0; } // Per element, summed over the columns
+	static get alignment(): number { /* … */ return 0; }
 }
 ```
 
@@ -208,7 +208,7 @@ A ```fields``` projection is an ordinary typed array. Everything that vectorizes
 ```js
 // Autovectorizable: a dense read and a dense write, unit stride.
 const xs = transforms.fields.x;
-for (let i: uint64 = 0; i < xs.length; ++i) {
+for (let i = 0; i < xs.length; ++i) {
 	xs[i] *= scale;
 }
 
@@ -217,10 +217,10 @@ for (let i: uint64 = 0; i < xs.length; ++i) {
 const whole = xs.length - xs.length % 4;
 const lanes = Span.<float32x4>(xs.window(0, whole));
 const factor: float32x4 = scale; // Implicit SIMD constructor broadcasts
-for (let j: uint64 = 0; j < lanes.length; ++j) {
+for (let j = 0; j < lanes.length; ++j) {
 	lanes[j] *= factor;
 }
-for (let i: uint64 = whole; i < xs.length; ++i) {
+for (let i = whole; i < xs.length; ++i) {
 	xs[i] *= scale; // Tail
 }
 ```

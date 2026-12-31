@@ -25,7 +25,7 @@ test('reject missing observations, broken imports, stale JSX, links and engine d
     'array-numeric-arguments.md', 'array-insertion-initialization.md', 'array-growth-initialization.md',
     'scalar-rest-storage.md', 'typed-store-observations.md', 'typed-storage-deletion.md',
     'memorylayout.md', 'derived-view-validity.md', 'soa-reference-liveness.md', 'threading.md',
-    'references.md', 'reference-loop-liveness.md']) {
+    'references.md', 'reference-loop-liveness.md', 'counts.md']) {
     cpSync(new URL('../../' + path, import.meta.url), join(base, path), { recursive: true });
   }
   const files = collect(base);

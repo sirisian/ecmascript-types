@@ -8,6 +8,8 @@ const args = { b: "B", a: "A" };
 f(...args); // "AB", just like f(...{ b: "B", a: "A" })
 ```
 
+This page describes calls that [checked code](README.md#checked-code) makes or receives. In a plain call of a plain function an object without an iterator is still a TypeError, as [code without types](plain-code.md#can-plain-code-pass-arguments-by-name) explains.
+
 ## Required behavior
 
 Evaluate each operand once in source order. A reference run forwards its locations and occurrence, including when empty. A tuple Composite iterates by kind. For other objects, read `Symbol.iterator` with GetMethod once: a callable method wins over named properties, a nullish hook selects named properties, and a present non-callable hook or thrown lookup fails. Invoke the obtained iterator method without looking it up again. Primitive values retain their ordinary iteration requirements.
@@ -111,6 +113,8 @@ The same issue arises without replacing anything. The entries of `[c ? 2 : 256, 
 | Treat fresh indices as fixed arguments or as the guaranteed element union | May flag a valid call before a custom iterator runs. | Rust array types include an extent. JavaScript Array iteration is replaceable. | A speculative fast path needs iterator guards. No guard can justify unconditional static rejection. | Conflates construction with admission. A hook could invalidate a location before yielding. | Reject. The same storage can produce different contributions. |
 | Defer all trailing spread checks | Even a guaranteed incompatible iterator loses its diagnostic. | Rust retains obligations on declared element types. Its iterator consumers have different arity rules. | Removes useful static failures without improving call shapes. | Misses contradictions proved without executing user code. | Reject. Preserve established iteration and omission checks. |
 | **Use only guaranteed iteration facts for the negative proof** | Offer a contextual type for the initializer. Report an impossible parameter only when every legal contribution fails. | Uses Rust's distinction between storage and an iteration contract with the evaluated ECMAScript protocol. | Keep an intrinsic traversal fast path under ordinary guards. No extra getter, shape transition or iterator step. | Preserves actual order, arity, omission and liveness. A tuple Composite still establishes positions. | **Recommend.** Apply the same boundary to a lone declaration, an overload group, `new` and `super`. |
+
+What a variable with a type holds counts as well, unless this file replaces an iterator ([Spreads and array patterns](spreads-and-patterns.md)): for a `names: [].<string>`, `f(...names)` is an error where `f` has one parameter of type `uint8`.
 
 The engine262 tests in `functions/spread-numeric-arguments.test.mts` compare both declaration orders, effects, replacement, erasure, failed trials and invalidated locations. A production implementation can share the placement computation across equivalent signatures and discard checking data after the last receiving boundary. It need never materialize combinations of possible yields.
 

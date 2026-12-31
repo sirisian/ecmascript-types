@@ -35,7 +35,7 @@ A value forwarded through `call`, `bind` or `Reflect.apply` has already crossed 
 
 ## Which signature to show
 
-Suggest `includes(value: T, fromIndex?)` with a Boolean result and `indexOf` and `lastIndexOf` with a Number result. Keep the ordinary start-index coercions. A miss still yields `false` or `-1`. For an uncertain lookup, an editor can label the signature as conditional on selecting the original. Report a builtin argument error statically only when both the selection and the relevant contract are established.
+Suggest `includes(value: T, fromIndex?)` with a Boolean result and `indexOf` and `lastIndexOf` with a result of `number | undefined` in typed code and `number` elsewhere. Keep the ordinary start-index coercions. A miss yields `false`, and for the index methods `undefined` in typed code and -1 elsewhere ([Searches](searches.md)). For an uncertain lookup, an editor can label the signature as conditional on selecting the original. Report a builtin argument error statically only when both the selection and the relevant contract are established.
 
 | Receiver of the original | Comparison context |
 | --- | --- |

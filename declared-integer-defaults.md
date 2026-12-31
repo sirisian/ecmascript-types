@@ -25,10 +25,10 @@ The type supplies the context for a declared default. In this example the digit 
 | `[uint8 = ~0]` and `[int8 = ~0]` | `255` and `-1` | The position supplies the representation. |
 | `[uint64 = Number(9007199254740993)]` | `9007199254740992` | The call supplies an ordinary Number value. |
 | `[uint8 = uint8(9007199254740993)]` | `1` | The explicit conversion reduces the exact operand modulo 256. |
-| `(x: uint8 = 300) => uint8` | The signature supplies `44` | A function type parameter retains its existing converting boundary. |
+| `(x: uint8 = 300) => uint8` | Early type error | The parameter's type gives the rule, as it does for a function's own default and for `[uint8 = 300]`. |
 | `Reflect.makeType` given an already evaluated `initial` | Check the supplied value | A reflection node contains no expression to reinterpret. |
 
-Apply the same rules to optional object and interface properties and to tuple positions. The declared type still checks any refinement. A union gives an ordinary `number` member its usual priority. Otherwise the narrowest exact integer wins among integer members, with unsigned first at equal width. A fraction that rounds to an integer can still belong to a floating-point or decimal arm.
+Apply the same rules to optional object and interface properties, to tuple positions, and to the parameters of a function type, a method signature and an abstract method. The declared type still checks any refinement. A union gives an ordinary `number` member its usual priority. Otherwise the narrowest exact integer wins among integer members, with unsigned first at equal width. A fraction that rounds to an integer can still belong to a floating-point or decimal arm.
 
 Resolve an inlinable constant using its declaring bindings. On a selection, only the operand that produced the result can supply digits. Keep the ordinary evaluation order, evaluability restrictions and budget. An explicit Number annotation ends literal propagation. Ordinary function parameter initializers keep their call-time semantics.
 

@@ -8,7 +8,7 @@ const text: (x: string) => string = id;
 text === id.<string>; // true
 
 const r: any = 1..<3;
-const mapText: (callback: (value: any, index: uint64) => string)
+const mapText: (callback: (value: any, index: number) => string)
   => Iterator.<string, undefined, any> = r.map;
 const callback: any = value => value;
 const it: any = mapText.call(r, callback);

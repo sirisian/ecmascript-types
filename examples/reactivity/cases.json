@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "jsx": {"macro": "d62e5e61327f361dcda3e4b0016192da423003d3452ee3cbdaa946ebff7aecb1", "demo": "27ae02ff9381294439484a7a5009370f13fd3b1778c5244f701fe087513ea643"},
+  "jsx": {"macro": "a8e9c7ba03ce38c65d3e1c7803db345e7eaf54247580e2f1cac2c144b04df70d", "demo": "27ae02ff9381294439484a7a5009370f13fd3b1778c5244f701fe087513ea643"},
   "cases": [
     {
       "id": "bindings",

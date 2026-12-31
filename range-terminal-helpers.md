@@ -5,10 +5,10 @@ A range forwards `toArray`, `forEach`, `some`, `every`, and `find` to a fresh fo
 | Method | Callback contract | Normal result |
 |---|---|---|
 | `toArray()` | None | `[].<I>` |
-| `forEach(callback)` | `(value: I, index: uint64) => void` | `void` |
-| `some(callback)` | `(value: I, index: uint64) => boolean` | `boolean` |
-| `every(callback)` | `(value: I, index: uint64) => boolean` | `boolean` |
-| `find(callback)` | `(value: I, index: uint64) => boolean` | `I | undefined` |
+| `forEach(callback)` | `(value: I, index: number) => void` | `void` |
+| `some(callback)` | `(value: I, index: number) => boolean` | `boolean` |
+| `every(callback)` | `(value: I, index: number) => boolean` | `boolean` |
+| `find(callback)` | `(value: I, index: number) => boolean` | `I | undefined` |
 
 `find` includes absence even when the range is nonempty. A predicate need not match. `forEach` ignores its callback's result; its contextual `void` imposes no result-value obligation. Its own `void` result cannot initialize a value binding. None of these contracts proves that acquisition or traversal succeeds. `toArray` and `forEach` retain their refusal of an absent or positive-infinite stop before acquiring a cursor; `some`, `every` and `find` can short-circuit on an unbounded range. An empty traversal invokes no callback.
 
@@ -25,11 +25,11 @@ A range forwards `toArray`, `forEach`, `some`, `every`, and `find` to a fresh fo
 
 A fresh function or arrow expression adopts unannotated positions from its contextual signature. Admit each adopted parameter binding when initialized, after its own default if needed and before a later default or the body can read it. Use the effective optional/default/rest contract: omission can contribute `undefined`, and a rest binding describes its collected tuple or array. Keep the admitted binding's contract for later stores. Destructured bindings retain their existing extraction checks. Written annotations take precedence; reference binding and reference-rest rules remain separate.
 
-This matters even when the original helper supplies valid numeric values. ECMAScript's helper counter is a Number; a contextual `uint64` parameter receives its checked numeric conversion. A replacement helper might call the same callback with a String, a missing index, or an out-of-range value. Admission rejects it before the callback body, using the existing TypeError or RangeError rules. If the helper saves the callback, later calls through `any` must still enforce the declaration's adopted bindings. Generic closures use their captured type context. Checking does not execute a callback or default initializer.
+This matters even when the original helper supplies valid numeric values. ECMAScript's helper counter is a Number, which a contextual `number` parameter admits as it is. A replacement helper might call the same callback with a String, a missing index, or an out-of-range value. Admission rejects it before the callback body, using the existing TypeError or RangeError rules. If the helper saves the callback, later calls through `any` must still enforce the declaration's adopted bindings. Generic closures use their captured type context. Checking does not execute a callback or default initializer.
 
 | Direction | Ergonomics / autocomplete / wrong guesses | Prior art | Real-engine performance | Correctness / reference liveness | Other / decision |
 |---|---|---|---|---|---|
-| Publish parameter types only to the checker | Tools show `uint64`, but reflection sees Number and a wrong injected value can reach code checked as numeric. | Rust's inferred closure parameter is a real parameter type, not a checker-only suggestion. | Cheapest entry but permits invalid optimization assumptions. | Unsound after replacement or an erased call; no liveness argument repairs it. | **Reject.** |
+| Publish parameter types only to the checker | Tools show `number`, and a wrong injected value can reach code checked as numeric. | Rust's inferred closure parameter is a real parameter type, not a checker-only suggestion. | Cheapest entry but permits invalid optimization assumptions. | Unsound after replacement or an erased call; no liveness argument repairs it. | **Reject.** |
 | Retag indices in every producer | Makes some built-in examples pass, while untyped callbacks unexpectedly see a different carrier. | ECMAScript counters are Numbers; Rust's `enumerate` explicitly adds `usize`, unlike these built-in callback positions. | Changes shared producer paths and representation assumptions. | Does not guard wrong items, later stores or retained callbacks. | **Reject.** |
 | Wrap callbacks per helper invocation | Can check inputs but changes callback identity when a replacement observes or retains it. | Rust monomorphized closure calls do not imply JavaScript wrapper identity changes. | Extra closures, allocation and call IC variants unless proven removable. | A helper-only wrapper misses ordinary contextual function values and complicates reference handling. | **Reject.** |
 | Enforce the created literal's adopted binding at initialization | Runtime values agree with the inferred body type; retained callbacks keep their contract. Uncontextualized and explicitly `any` positions remain gradual. | Closest to Rust closure type inference, with this proposal's dynamic conversion boundary added. Rust borrows and JavaScript by-value numeric arguments are distinct. | Reuses parameter admission; engines can specialize proven calls. No public property or function shape is required. | Guards body entry and later stores without rebinding callback identity or granting reference authority. | **Recommend.** General binding rule, not intrinsic-name trust. |

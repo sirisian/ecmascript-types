@@ -33,9 +33,9 @@ Vertex.alignment;  // 4
 const mesh: [10].<Vertex>;
 mesh.byteLength;   // 120
 
-// Slicing a pool's byte view for upload. `byteLength` is a `uint64`, as every
-// reflective quantity is, so a counter of a narrower type converts at the site:
-Span.<uint8>(mesh).slice(0, (count := uint64) * Vertex.byteLength);
+// Slicing a pool's byte view for upload. `byteLength` is a Number, as every
+// count is, so a counter of a sized integer type converts at the site:
+Span.<uint8>(mesh).slice(0, number(count) * Vertex.byteLength);
 ```
 
 These are properties on the type object rather than a `sizeof` operator, so no grammar is added, and they work wherever a type does. A generic reads its own parameter, and dynamic code reads the type of a value:
@@ -96,6 +96,39 @@ Reflect.typeOf(v).hasLayout;  // what a generic serializer actually asks
 ```
 
 Without it the only way to ask is to read one of the three and catch, which is control flow by exception for a question that is not a mistake - and `'byteLength' in string` is `true`, the property being present and throwing on read, so there is nothing cheaper to test. A serializer walking a heterogeneous structure is asking, not asserting; the `catch` that stands in for it also swallows a typo in the type name. `hasLayout` sits beside the three it guards, is compile-time evaluable for the same reason they are, and leaves them free to keep throwing on the mistake they are for. .NET keeps the same pair - `Marshal.SizeOf` throws where `Type.IsValueType` answers - and Rust answers it in the type system with `Sized` so it never reaches run time. The three properties reflect the *declared* layout, so the offset and endianness decorators below are accounted for.
+
+### On a class
+
+A class carries `byteLength`, `bitLength`, `alignment`, `hasLayout`, `isPlainData` and [`family`](typeobjects.md#reflecting-a-types-structure) itself, so `Vertex.byteLength` reads as `uint8.byteLength` does. That holds for a class that uses this proposal, for one that extends such a class, and for each application of a generic class. A plain JavaScript class gets none of these names.
+
+A static member that the program declares keeps its name, and so does an inherited one. A value typed `type` always answers for the type:
+
+```js
+class Cat {
+  static family: string = 'felidae';
+  legs: uint8 = 4;
+}
+
+Cat.family;                       // 'felidae'
+Reflect.typeOf(new Cat()).family; // 'class'
+
+function describe(T: type): string {
+  return T.family;
+}
+describe(Cat);                    // 'class'
+```
+
+Only a layout can't be hidden. `static byteLength = 1` in a class that has a layout is a TypeError when the class is defined, since a program can lay out bytes by that number.
+
+| Direction | Ergonomics | Prior art | Performance | Correctness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| **On a class that uses types, unless the class or a base declares the name. A read through `type` asks the type** | `Cat.family` and `Vertex.byteLength` both read as the author expects. | In Rust an associated constant of a type hides a trait's of the same name, and generic code still reads the trait's. | A plain class keeps its shape. A typed class gets six accessors once, and a read of a constant folds away. | Plain JavaScript is unchanged, and a layout can't be faked. | **Chosen.** |
+| On every class | A static member named `family` is lost and no message says so. | None found. | Six more properties on every class. | Plain JavaScript changes: the names show in `Object.getOwnPropertyNames`, and copying static members throws. | Rejected. |
+| On every class, the class's own member first | `class Lion extends Cat { }` still loses the inherited one. | A Python class attribute hides one of its metaclass. | The same. | Plain code can still tell. | Rejected. |
+| Refuse these names as static members | A class about animals can't have a `family`. | TypeScript refuses a static `name` for older targets (2699). | None. | Refuses plain classes that work today, and each later name would break more. | Rejected. |
+| On a prototype that all classes share | Reads work. | `Function.prototype.name`. | One object for all. | `'family' in f` changes for every function. | Rejected. |
+| Functions, such as `Reflect.byteLength(Vertex)` | Longer, and nothing completes after `Vertex.`. | Rust's `size_of::<Vertex>()`, C#'s `Marshal.SizeOf`. | The same once folded. | No name can clash, but `uint8.byteLength` stays a property, so types would have two styles. | Rejected, as runner-up. |
+| Symbols, such as `Vertex[Symbol.byteLength]` | Nobody finds it by typing a dot. | JavaScript's own hooks. | The same. | No name can clash. | Rejected. |
 
 A field's offset within its class is reflection rather than a property of the type, since it belongs to the field. `Reflect.getReflection.<Reflect.ClassFieldLayout, T>(name)` returns it, compile-time evaluable for the same reason the layout is:
 

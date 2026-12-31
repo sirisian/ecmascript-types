@@ -54,7 +54,7 @@ function check<C: type>(block: { offset: uint32, byteLength: uint32, fields: [].
 	if (fields.length != block.fields.length) {
 		throw new TypeError(`${typename(C)}: host declares ${block.fields.length} fields, script declares ${fields.length}`);
 	}
-	for (let i: uint64 = 0; i < fields.length; ++i) {
+	for (let i = 0; i < fields.length; ++i) {
 		const [name, field] = fields[i];
 		if (name != block.fields[i].name) { // Order is layout, so a swap is drift even when the set matches
 			throw new TypeError(`${typename(C)}: field ${i} is '${name}' here and '${block.fields[i].name}' in the host`);
@@ -134,7 +134,7 @@ export function applyGravity(dt: float32): void {
 	const whole = count - count % 4;
 	const lanes = Span.<float32x4>(vy.window(0, whole)); // Same storage, four lanes
 	const dv: float32x4 = Gravity * dt;                // A scalar assigned to a SIMD binding broadcasts
-	for (let j: uint64 = 0; j < lanes.length; ++j) {
+	for (let j = 0; j < lanes.length; ++j) {
 		lanes[j] += dv;
 	}
 	for (let i: uint32 = whole; i < count; ++i) { // Tail

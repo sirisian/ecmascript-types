@@ -215,7 +215,7 @@ A ```string``` has no layout — its size is a property of the value, not of the
 ```js
 String.fromUtf8(bytes: Span.<uint8>): string   // decode every byte given
 value.toUtf8(into: Span.<uint8>): uint64       // encode, return bytes written
-value.utf8Length: uint64                       // bytes the encoding would take
+value.utf8Length: number                       // bytes the encoding would take
 ```
 
 The write side is a method on the *string* and takes its target as a parameter, which is forced rather than stylistic: a ```[N].<uint8>``` coerces to a ```Span.<uint8>``` at a boundary, and a parameter is a boundary where a method's receiver is not. It also makes the pair read as the inverses they are.

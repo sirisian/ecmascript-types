@@ -1,48 +1,85 @@
-# Escaped local classes in inferred results
+# Classes that a function makes again at each call
 
-A closure can retain a local class correctly while its caller still loses that class in an inferred result contract. In this example the receiving annotation and constructor run successfully. The old implementation then checked the return from `use` by looking up `P` in the caller's environment and threw ReferenceError.
+A class that lies in a function or in a loop is made anew each time that code runs. Its values leave the function, and their class has no name out there:
 
-```javascript
-let log = "";
-function make<T: type>() {
-  class P {
-    constructor(v: boolean) { log += "b"; }
-    constructor(v: T) { log += "t"; }
+```js
+function currency(code: string) {
+  class Money {
+    static code = code;
+    amount: uint32;
+    constructor(amount: uint32) { this.amount = amount; }
   }
-  return (v: any) => { const p: P = v; return p; };
+  return (amount: uint32) => new Money(amount);
 }
-const convert = make.<string>();
-function use<T: type>() { return convert("yes"); }
-use.<boolean>();
-log; // "t"
+const euro = currency('EUR'), dollar = currency('USD');
+
+function wallet() {
+  let coins = [euro(3)];     // [].<Money>
+  coins.push(dollar(5));     // a Money as well
+  return coins;
+}
 ```
 
-The same failure occurs without generics. It is an inferred-contract dependency failure, not a lost value capture or a constructor-ranking failure.
+The type that is worked out for `coins` names `Money` by its declaration, and by its type arguments where it has some. It can't tell which call made the class, because the checker knows nothing of calls. So a check of such a type asks what the type says: is the class of this value made by that declaration, with those type arguments? It is found by the value's prototype object. `constructor` is an ordinary property, which a program can change.
 
-## Required properties
+- An instance of another class is refused, also of a nearer one that is called `Money` too.
+- A class that a generic function made with another type argument is another type: an instance from `make.<uint8>()` is none where one from `make.<string>()` was promised.
+- `instanceof` still tells the classes of two calls apart.
+- A name that a program writes means the class in scope, and no other. In `currency` itself, `(m: Money) => m.amount` takes the money of the same call only.
+- A class that code can make only once is one class, so nothing changes for it.
 
-A solution must preserve the declaration and the applicable evaluated class identity, the original generic captures, nominal membership, existing conversions and their failure precedence. A same-spelled class in the caller cannot supply an identity. Another activation of a factory cannot replace an already captured class. Return admission must remain a check rather than infer its own target from the value being admitted. Reflection must not call a producer to discover its result. Uninitialized bindings and reference liveness remain independent obligations.
+## What does a check compare the instance with?
 
-The contract must survive forwarding without making programmers expose an implementation-local class name. Autocomplete should preserve the published members and signatures. It must not promise a shape whose nominal obligations are silently erased.
+| Must hold | By name | A record of the class on every route | A record, else the type | The type alone | Any class of that declaration | No check |
+| --- | --- | --- | --- | --- | --- | --- |
+| A value passes wherever its own type is worked out, as through `let`, a field, `match`, `find`, a generator or a spread | No | Only on the routes that carry it | Yes | Yes | Yes | Yes |
+| What the checker accepts without `any` doesn't throw here | No | No | No | Yes | Yes | Yes |
+| Another class of the same name is refused | No | Yes | Yes | Yes | Yes | No |
+| A class made with another type argument is refused | Yes | Yes | Yes | Yes | No | No |
+| The answer doesn't depend on the route the value took | No | No | No | Yes | Yes | Yes |
+| Nothing extra travels with a value | No | No | No | Yes | Yes | Yes |
 
-## Available directions
+| Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness and reference liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| **The type alone: the instance's class has to come from the declaration that the type names, with the same type arguments. No scope is searched** | Always works, and an unrelated class is still refused. The message can name the declaration | Rust tells `Point<u8>` from `Point<String>` this way, by definition and arguments. Java has one class for a local class, whichever call made the instance. C++ makes one local class for each instantiation of a function template | One comparison, no lookup, and nothing stored beside a value | The check and the checker agree, since both go by the type. The value never supplies the type it is checked against | **Chosen.** |
+| A record of the class that travels with the value where a route carries it, else the type | As the first, but `coins.push(dollar(5))` throws, with a message that says a `Money` isn't a `Money` | None found | A side table for values that pass through | Stricter than the type, by accident of the route | Rejected, as runner-up. |
+| A record on every route that a value can take | A new kind of expression without the record throws a ReferenceError | None found | A side record on each value that passes through | Never complete, and stricter than the type | Rejected. It was the decision before. |
+| The type itself names the call | The checker could refuse `coins.push(dollar(5))` early | Scala's path-dependent types, Rust's branded lifetimes | Nothing when the program runs | Precise, but two calls of one factory would rarely mix, even where that is meant | Rejected: a new kind of type, with messages that a beginner can't follow. |
+| Look the class up by its name | Valid programs throw, and a class of that name in another scope is taken for it | None found | A scope lookup at each such check | An equal spelling is no evidence | Rejected. |
+| Accept any class of that declaration | Always works | Java, whose generics leave no trace when the program runs | One pointer comparison | An instance made by `make.<uint8>()` passes where one of `make.<string>()` was promised | Rejected. |
+| Skip the check | Always works | TypeScript checks nothing when the program runs | Nothing | A wrong result goes unnoticed | Rejected. |
+| The type alone, and a written name means that too | One rule for every class type | None found | As the first | Private members belong to one class. A method could take an instance from another call, and then throw where it reads one | Rejected: where a class has a name, its scope says which one is meant. |
 
-| Direction | Ergonomics | Prior art | Production performance | Correctness and liveness | Other / decision |
-|---|---|---|---|---|---|
-| Erase an escaping class result to `any` or its shape | Loses members or nominal precision; a wrong guess fails later, or passes incorrectly | Structural typing is useful for explicit interfaces; Rust's opaque returns still retain a concrete hidden type | Cheap but invalidates useful type-based optimization | Changes publication and nominal membership; removes an established boundary | Rejected: escape alone does not justify erasure |
-| Reject every escaping local class result | Requires exposing or annotating an otherwise valid implementation detail | Rust can expose an opaque return satisfying traits; rejecting all such results is stronger than that analogy | Simple implementation; no runtime dependency state | Avoids guessing but rejects existing closure and publication commitments | Rejected: a representational limitation should not become a language restriction |
-| Look up the name in the current caller, or keep the latest constructor for a Parse Node | Ordinary refactoring and call order change behavior; autocomplete cannot explain which class wins | Neither lexical closures nor Rust captures use unrelated caller bindings | A small cache, but invalidation spans activations and realms; unsafe specialization | Confuses declarations or activations; failure can contaminate later checks | Rejected: names and source sites alone are insufficient |
-| Take the constructor from the returned object | Appears convenient until a wrong return chooses its own contract | Runtime type inspection is not a declared return contract; Rust's hidden return type is fixed independently of each value | Adds object/prototype inspection and may introduce exotic effects | Makes the checked value establish the target; can admit the wrong activation | Rejected: circular admission evidence |
-| Retain the nominal dependency and instantiate it in its declaring environment | Preserves members, signatures and ordinary forwarding; failures remain at the actual boundary | Closest to lexical capture and Rust's retained generic captures, with the differences below | Retain environment/dependency identities; compiled lexical slots and dependency guards can avoid repeated walks without changing user object shapes | Preserves nominal checks and distinct activations; does not initialize bindings or prove references live | Recommended, independently of implementation effort |
+## Which class does such a type stand for, where the class itself is needed?
 
-Rust's [closure types](https://doc.rust-lang.org/reference/types/closure.html) retain the places their bodies capture. [Return-position impl Trait](https://doc.rust-lang.org/reference/types/impl-trait.html) retains relevant generic parameters for a hidden concrete type. These support preserving dependencies instead of resolving a spelling in the caller. They are not exact models: this proposal infers results for ordinary named functions, has JavaScript class evaluation identities, and uses its existing reference-liveness rules rather than Rust's borrow checker. No new opaque-type syntax is proposed here.
+A check needs the type only. A conversion, `new T()` and a static member need one class:
 
-## Bounded engine implementation
+```js
+let price := euro(3);
+price = 5;                    // 5 euros
 
-For an unresolved, non-generic source ClassDeclaration at the root of an inferred result, retain the result's forwarding dependencies before considering an ambient class binding. An ordinary body-local `const` alias can preserve a captured immutable callee, and multiple returned calls can supply the same nominal dependency. Resolve aliases by declaration at each initializer, and require every dependency to agree on the actual evaluated constructor identity. Otherwise consult the function value's captured declarative environment and accept a constructor only if its associated class record names the required declaration. Follow dependencies iteratively, with a cycle guard. A captured class identity already present in a contract is preserved. See [local result dependencies](local-result-dependencies.md) for the additional decision and its limits.
+function another<T: type>(x: T): any { return new T(1); }
+another(dollar(3));           // 1 dollar
+```
 
-This work reads only initialized ordinary captured value bindings. It does not invoke a function, getter, Proxy trap, default initializer or reference read; it does not follow an indirect Module binding. A plain local alias is followed syntactically to its captured source, never read from a same-spelled outer binding. The syntactic dependency cache is weak and contains no concrete activation result. No global latest-constructor table is introduced. The ordinary nominal admission and prototype-liveness checks still enforce the completed contract.
+It is the class of the value that the type was worked out from: a variable's first value, or the argument that gave `T`, also an argument that holds the value, as a list does. The same value gives that class where it is typed `any`. Where no value has one, the type has no class, as an interface has none. Then a conversion throws a TypeError, and `T` is a type and no constructor.
 
-This is a bounded implementation of the recommended direction. Invocation-dependent local initializers, return paths with different concrete dependencies, imported direct dependencies, generic class applications and nominal occurrences nested inside composite publications still require the appropriate dependency representation. They are not proved absent or inapplicable when this implementation has no evidence. Do not broaden it by guessing a constructor, by consulting the returned value, or by weakening a failed check.
+| Must hold | The class made last | A record that travels | The class of the value | No class | Refuse the call |
+| --- | --- | --- | --- | --- | --- |
+| `another(dollar(3))` works | Yes | Where there is a record | Yes | No | No |
+| `price = 5` gives euros | No, dollars | Yes | Yes | Refused | Refused |
+| `T` is the same class as for the same value typed `any` | No | Where there is a record | Yes | No | No |
+| Calls elsewhere don't change the answer | No | Yes | Yes | Yes | Yes |
+| Nothing extra travels with a value | Yes | No | Yes | Yes | Yes |
 
-The originally queued local-alias and multiple-return witnesses are repaired. Direct returned calls through body-local factories or converters from different activations are also repaired by [retaining invocation-specific result dependencies](invocation-result-dependencies.md). Constructor consensus cannot establish these in advance. Propagation through conditional operands and local result-value bindings remains open.
+| Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness and reference liveness | Decision |
+| --- | --- | --- | --- | --- | --- |
+| **The class of the value that the type was worked out from** | Generic helpers work with every value, and `new T()` makes one of the same kind | In Rust and C++ a type that nobody can name still passes through `T` as the real type | One look at the prototype, at a generic call with such an argument | The check compares types all the same, so a value never decides whether it passes | **Chosen.** |
+| A record of the class that travels with the value | `price = 5` works, and `another(dollar(3))` depends on the route | None found | A side table for values that pass through | The record that the first question removes | Rejected. |
+| The class that was made last | The wrong currency, without a message | None found | One field for each declaration | Depends on unrelated calls | Rejected. |
+| None: a conversion is refused, and `T` is a type only | Clear, but `new T()` works for an `any` and not here | Java, whose `T` leaves no trace when the program runs | Nothing | Sound | Rejected, as runner-up: it takes away a conversion that works. |
+| Refuse a generic call that would need it | The program can't write `T` either, because the class has no name there | None found | Nothing | Sound | Rejected. |
+
+`T` stands for a type, so a field typed `T` takes a value of the other call too. `new Cell(euro(3))` and `new Cell(dollar(3))` make two classes, as `new T()` has to differ in them, and their values mix as the values themselves do.
+
+Specification `sec-dependent-result-instantiation` has the exact rule.

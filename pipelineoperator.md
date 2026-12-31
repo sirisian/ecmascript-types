@@ -70,7 +70,7 @@ That is legal and it is not good. It is also rare enough to be a reason to revis
 The topic has the type of the left operand, and it is a binding in every sense the type system cares about — scoped to the right operand, immutable, shadowed by an inner pipeline.
 
 ```js
-const n: uint32 = xs.length |> % * 2;   // % is uint32; the pipeline is uint32
+const n: number = xs.length |> % * 2;   // % is number; the pipeline is number
 ```
 
 Everything else follows from that, and the rules below are short because they are the ordinary rules applied to one more binding.

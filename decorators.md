@@ -70,6 +70,20 @@ A decorator runs when its declaration is evaluated: class definition time for a 
 
 **A decorated function declaration does not hoist.** `@dec function f() {}` behaves as `var f = @dec function () {};` — the value is not available above its declaration. Hoisting it would mean either evaluating the decorator expressions before the bindings they reference exist, or evaluating them out of document order, and both break the rule above. This is the approach TC39's function decorators proposal reaches for the same reason.
 
+**`export` changes nothing.** A class, an enum, a `let` or `const` and a function of any kind are decorated in the same way with `export` as without it, and each decorator still runs once. The list goes before `export` or after it. A list in both places is a SyntaxError.
+
+```js
+@dec export function* ids(): Generator.<uint32, void, void> { yield 1; }
+export @dec const limit: uint8 = 3;
+@dec export enum Color: uint8 { Red, Green, Blue }
+export default @dec class { }
+
+// @dec export @dec class C { }  // SyntaxError: decorators on both sides of export
+// @dec export type Id = uint32; // SyntaxError: nothing is evaluated here that could be decorated
+```
+
+`export var`, `export type`, `export interface`, `export { ... }`, `export * from` and an exported expression have no decorators of their own. A [syntax replacement](#syntax-replacement) can still stand there, since it rewrites the text and never runs.
+
 Block, `let`, and `const` decorators are on the other timeline: they fire when the statement executes rather than when a declaration is evaluated. A block decorator on a loop body therefore fires once per iteration, which makes block decorators the only ones that can run more than once — deliberate, since a decorator that observes a block is observing an execution rather than a declaration.
 
 The following catalog lists the target-context families and their parameter declarations. It is an API signature sketch, not an executable namespace declaration; a use of one of these families supplies arguments with `.<...>`.

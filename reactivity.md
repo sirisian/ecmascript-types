@@ -229,7 +229,7 @@ const stop = effect(() => page.snapshot(), host.paintRows);
 | --- | --- |
 | `view(a)` | Select the existing owned array. A view passed to `view` in its own realm stays the same object. Neither form copies rows. |
 | `p.window(start, width)` and `p.take(width)` | Return another plan. Take starts at zero. Clamp each start against its parent before subtracting and limiting width. A callable start runs once per demand under selector rules. |
-| `p.length` | The current count, a Number on ordinary arrays and `uint64` on typed arrays. A full four-row page can stay full when a distant row changes. |
+| `p.length` | The current [count](counts.md), a Number for every source. A full four-row page can stay full when a distant row changes. |
 | `p[i]` and `p.at(i)` | Numeric indexing requires an existing position and throws `RangeError` on a miss. `at` accepts negative offsets from the end and returns `undefined` on a miss. `p["0"]` is an ordinary property lookup. |
 | `for (const row of p)` | Each step reads the current relative position, including a terminating bounds test. An early exit skips later rows. |
 | `p.snapshot()` | Extract this range once into an independent array. Preserve the homogeneous element type. Copy inline values and retain the identities of reference rows. A snapshot of a full source costs a full extraction. |
@@ -369,7 +369,7 @@ The order selector can read direction, locale or a choice of comparison table. A
 
 ### Completion and checking
 
-Use the [library signatures](examples/reactivity/view-types.rt.js) for the uniform count case. Complete `view(rows).` with the read operations below plus `length`, numeric indexing, `at`, iteration and `snapshot`. Complete an indexed result with `has`. For `effect.scoped` infer the selection type first and offer `run.closed` and `run.defer` on the second setup parameter. Each row function gets one argument. Capturing a key, external binding or rejected row's property establishes a dependency at that read. A function stored as an element remains data.
+Use the [library signatures](examples/reactivity/view-types.rt.js). Complete `view(rows).` with the read operations below plus `length`, numeric indexing, `at`, iteration and `snapshot`. Complete an indexed result with `has`. For `effect.scoped` infer the selection type first and offer `run.closed` and `run.defer` on the second setup parameter. Each row function gets one argument. Capturing a key, external binding or rejected row's property establishes a dependency at that read. A function stored as an element remains data.
 
 | Expression on a view of T | Inference and required result | Work on a fresh demand |
 | --- | --- | --- |
@@ -382,7 +382,7 @@ Use the [library signatures](examples/reactivity/view-types.rt.js) for the unifo
 | `indexBy(key)` and `has(k)` | A unique indexed view of T with key type K. Membership is Boolean. | Validate the whole source. A shared table can serve repeated lookups. |
 | `lookupBy(right, leftKey, rightKey)` | Each selector returns K. Emit the right type U. Omit `rightKey` only with a unique index. | Build the right index, then probe in left order. Retain misses and multiplicity. |
 
-A mixed-domain concatenation or join uses `uint64` counts if either input is typed. Other results preserve the existing count domain. Integer conversion happens after exact checks. An ordinary sequence cannot exceed the safe integer limit and a typed sequence cannot exceed the maximum `uint64`. A snapshot must fit an Array. Count overflow throws `RangeError` before publication. A virtual repeated view can be larger than a snapshot. A bounded page remains useful.
+A sequence of typed rows, of ordinary ones or of both has a Number for its count. Segment counts are added exactly, and a sequence cannot exceed the safe integer limit. A snapshot must fit an Array. Count overflow throws `RangeError` before publication. A virtual repeated view can be larger than a snapshot. A bounded page remains useful.
 
 ```js
 const ids: [].<uint64> = [9007199254740993, 9007199254740992];
