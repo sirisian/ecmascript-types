@@ -63,7 +63,7 @@ function present(names: [].<string | null>): any {
 | --- | --- | --- | --- | --- | --- | --- |
 | `sizes.push(300)` is refused in a function | Yes | Yes | No | No | Yes | No |
 | `users.map((u) => u.boss.name)` is refused there | Yes | Yes | No | No | Yes | Where annotated |
-| `users.filter(…).map(…)` keeps its types | Yes | Yes | No | No | Yes | No |
+| `users.filter(â€¦).map(â€¦)` keeps its types | Yes | Yes | No | No | Yes | No |
 | `map` and `find` follow one rule | Yes | Yes | Yes | No | Yes | Yes |
 | One unknown call elsewhere changes nothing | Yes | Yes | No | No | Yes | Yes |
 | A file that replaces `map` isn't judged by the old signature | Yes | There is none | Yes | For some | No | Yes |
@@ -73,11 +73,11 @@ function present(names: [].<string | null>): any {
 | Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness and reference liveness | Decision |
 | --- | --- | --- | --- | --- | --- |
 | **The signature that the array's type gives, without proof. It doesn't count where the file writes a member of that name, or where an earlier script has replaced the method** | Arguments are judged, callbacks complete, and a chain keeps its types, wherever the code stands | TypeScript goes by the declared type `Array<T>`, and Kotlin and Swift by theirs. In Rust a method belongs to its type, and nobody can replace it | A check stays where the proof is missing. An engine that finds the original `map` at the call knows the element's type and can leave it out | What is declared gives a type, and only proof leaves out a check. If a replaced method gives something else, the check at its use finds it. No reference is kept alive by a signature | **Chosen.** |
-| The signature, and the methods of a typed array can't be replaced | The simplest to explain | Rust, C#, Java | The best: a call needs no guard | Refuses `ids.includes = …` and every library that patches arrays. It can come later for typed arrays, if they are to be closed | Rejected, as runner-up. |
+| The signature, and the methods of a typed array can't be replaced | The simplest to explain | Rust, C#, Java | The best: a call needs no guard | Refuses `ids.includes = â€¦` and every library that patches arrays. It can come later for typed arrays, if they are to be closed | Rejected, as runner-up. |
 | Proof for all | `map` and `find` lose their types in every function, because a later script could replace them before the function runs | None found | None | Exact, and silent almost everywhere | Rejected. |
 | Proof for some, and the name for others | The same line is judged at the top of a file and not in a function | None found | None | Two rules for one family of methods | Rejected. |
 | The name for all | Right in nearly every program | None found | None | A file that replaces `map` is judged by a signature that it doesn't use | Rejected. |
-| The author annotates the callback, as in `(u: User) => …` | One more thing to write at every call, and silence where it is forgotten | Rust's closures need none, because the method's signature is known | None | Does nothing for `push` and for results | Rejected. |
+| The author annotates the callback, as in `(u: User) => â€¦` | One more thing to write at every call, and silence where it is forgotten | Rust's closures need none, because the method's signature is known | None | Does nothing for `push` and for results | Rejected. |
 
 Specification `sec-intrinsic-array-contracts` has the exact rule.
 

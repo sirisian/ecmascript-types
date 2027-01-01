@@ -39,7 +39,7 @@ A number that the type can't hold stays a Number, so `i ?? -1` is possible for a
 | Must hold | The type of the other side, if it fits | The same, but only after `??` and in a pattern | None of its own | Refuse the mixture | Convert it at its use |
 | --- | --- | --- | --- | --- | --- |
 | `add('ink', 5)` gives 5 | Yes | Yes | No | No | Yes |
-| `const n = …` holds the same value as `const n: uint32 = …` | Yes | Yes | No | No | No |
+| `const n = â€¦` holds the same value as `const n: uint32 = â€¦` | Yes | Yes | No | No | No |
 | A `uint32` parameter takes `n` | Yes | Yes | No | No | Yes |
 | `b ? x : 0` follows the same rule as `x ?? 0` | Yes | No | Yes | Yes | Yes |
 | `i ?? -1` stays possible for an unsigned `i` | Yes | Yes | Yes | No | Yes |

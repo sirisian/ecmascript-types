@@ -14,7 +14,7 @@ function h(c: any, s: string | null): string {
 }
 ```
 
-Both load in a Script as they do in a module. What rests on the call is only what the program *says*: nothing after it is called dead, and no check is left out. If a mock lets `fail` return, `g` throws where its body ends, and `h(…, null)` throws at `return s`. `await stop()` for an `async function stop(): Promise.<never>` follows the same rule.
+Both load in a Script as they do in a module. What rests on the call is only what the program *says*: nothing after it is called dead, and no check is left out. If a mock lets `fail` return, `g` throws where its body ends, and `h(â€¦, null)` throws at `return s`. `await stop()` for an `async function stop(): Promise.<never>` follows the same rule.
 
 What is wrong either way is still refused, like `return 'x'` after the call in a function that promises a `uint8`.
 

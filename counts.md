@@ -14,7 +14,7 @@ function describe(a: [].<uint8>, text: string, seen: Map.<string, uint8>): strin
 const n: uint32 = uint32(items.length);               // a sized integer is a conversion, as for every Number
 ```
 
-A count is a whole number from 0 to 25³ - 1. What accepts one checks it:
+A count is a whole number from 0 to `2^53 - 1`. What accepts one checks it:
 
 ```js
 a.length = 3;
@@ -23,7 +23,7 @@ a.length = 3;
 // a.reserve('4');           // StaticTypeError, or a TypeError when it runs: a count is checked and not coerced
 ```
 
-So does an index. An array with an element type has no element at -1, at 0.5, at `NaN` or past its end, and reading one throws a RangeError, as storing to one of the first three does. Reading or storing at `undefined` or `null` throws a TypeError, because a missing index is what a search leaves that [finds nothing](searches.md). An ordinary Array still answers `undefined`.
+So does an index. An array with an element type has no element at -1, at 0.5, at `NaN` or past its end, and reading one throws a RangeError, as storing to one of the first three does. Reading or storing at `undefined` or `null` throws a TypeError, because a missing index is what a search leaves that [finds nothing](searches.md). An ordinary Array still answers `undefined`. On a typed array, a store to `"-1"` fails before any inherited setter can run, including through `Reflect.set`. A name like `"01"` is an ordinary property key.
 
 Plain JavaScript that receives an array with an element type can loop over it, divide its length and compare it with other lengths, because its counts are what they are for every other array.
 
@@ -58,7 +58,7 @@ These lines have been part of JavaScript programs for a long time. With `a` of t
 
 | Direction | Ergonomics | Prior art, including Rust | Real-engine performance | Correctness and reference liveness | Decision |
 | --- | --- | --- | --- | --- | --- |
-| **`number`, for every count and index that the language hands out** | Every line above works. Completion shows `length: number`. A program that wants a sized integer writes `uint32(a.length)` | Rust counts in one type, `usize`, so that all counts agree. JavaScript already has such a type. TypeScript has `number` | What engines are tuned for: a small integer in the read, in the comparison and in the inline cache. A counter of a C-style loop proves no bound in any type, so a sized one saves no check | A Number holds every count exactly, since ECMAScript limits a buffer to 25³ - 1 bytes. A count keeps no reference alive | **Chosen.** |
+| **`number`, for every count and index that the language hands out** | Every line above works. Completion shows `length: number`. A program that wants a sized integer writes `uint32(a.length)` | Rust counts in one type, `usize`, so that all counts agree. JavaScript already has such a type. TypeScript has `number` | What engines are tuned for: a small integer in the read, in the comparison and in the inline cache. A counter of a C-style loop proves no bound in any type, so a sized one saves no check | A Number holds every count exactly, since ECMAScript limits a buffer to `2^53 - 1` bytes. A count keeps no reference alive | **Chosen.** |
 | `int64` in all typed code, for strings, plain arrays and `Map`s too | Nothing wraps. `a.length / 2` is cut, and `total / a.length` needs a conversion | Swift, Go, Java and C# count in a signed integer, and [AssemblyScript](https://www.assemblyscript.org/stdlib/array.html) too | A 64-bit integer that carries its type needs a box when it leaves optimized code. The length of a String is converted at each read | A count that plain code hands over is still a Number, so the two kinds meet anyway | Rejected, as runner-up. |
 | `int64`, for typed containers only | Repairs the wrap, and nothing that meets a Number | The same | The same | Consistent inside typed containers | Rejected. |
 | `uint64` in all typed code | `a.length - 1` of an empty array is 18446744073709551615 | Rust has one `usize` for every container, and a debug build panics on the wrap | As `int64` | Rust's safety net is missing here | Rejected. |
