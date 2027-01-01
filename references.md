@@ -105,7 +105,7 @@ What the language guarantees is that nothing is allocated. A reference has no id
 A `ref` binding refers to an element of a value-type array, whether the element is a primitive or a value type class:
 
 ```js
-const a: [].<int32>;
+const a: [].<int32> = [0];
 let ref b = a[0];
 b = 10;
 a[0]; // 10
@@ -119,7 +119,7 @@ d.a = 10; // Writes into c[0]
 A function can return a reference into an array, and reassigning a `ref` binding rebinds it to a different location:
 
 ```js
-function first(a: [].<int32>): ref int32 {
+function first(a: [10].<int32>): ref int32 {
   return ref a[0];
 }
 const a: [10].<int32>;

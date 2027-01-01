@@ -44,7 +44,8 @@ Two phases, and they run in opposite directions. This is the rule TC39's decorat
 A source class declaration's outer binding remains uninitialized until class evaluation, runtime decoration and the registered initializer callbacks succeed. A class decorator uses the created class supplied through `context.type`. On success, the outer binding receives the replacement value, if any, while its type denotation retains the original declaration's class contract. On failure, that outer binding remains unavailable; already performed effects are not rolled back. Named and default exports follow the same rule. A partial class reopens an already initialized declaration rather than initializing it again. See [declaration denotation across source texts](eval-name-stability.md#one-declaration-denotation-across-source-texts).
 
 ```js
-function tag(name) { return (context) => log.push(name); }
+const log = [];
+function tag(name, context) { log.push(name); }
 
 @tag('class')
 value class A {
@@ -1134,21 +1135,27 @@ Consider `value class B extends A {}`.
 
 Reflection includes inherited members by default. `Reflect.getReflection.<Reflect.ClassField, B>()` returns all fields on B, including those inherited from its superclasses. The same applies to methods, getters, setters, and operators.
 
-Each member's metadata is inherited through the prototype chain. If A declares a field with metadata, and B extends A without redeclaring that field, B inherits A's metadata as-is. Symbol key lookups fall through the prototype. If B redeclares the field and applies its own decorators, B gets a new metadata object (prototypically inheriting from A's) where B's decorators write their values, shadowing A's without mutating them.
+A derived class inherits a field with its metadata. A subclass can declare a different field and decorate it independently. Redeclaring an inherited field in a value class is an error.
 
 ```js
+const fieldTag = Symbol('tag');
+partial interface ClassFieldMetadata {
+    [fieldTag]?: string;
+}
+function tag(text, { metadata }) { metadata[fieldTag] = text; }
+
 value class A {
-	@tag('base')
-	id: uint64 = 0;
+    @tag('base')
+    id: uint64 = 0;
 }
 
 value class B extends A {
-	@tag('override')
-	id: uint64 = 0; // Redeclares and redecorates
+    @tag('derived')
+    revision: uint64 = 0;
 }
 
 value class C extends A {
-	// Does not redeclare id
+    // Only the inherited id field is present.
 }
 ```
 
@@ -1285,12 +1292,12 @@ namespace Reflect {
 	
 ```js
 const metadataKey = Symbol('log');
-function logField<T: type, TClass: type>({ classContext: { name: className, metadata: classMetadata }, name, type, static, private, metadata }: Reflect.ClassField.<T, TClass>) {
+function logField<T: type, TClass: type>({ classContext: { name: className, metadata: classMetadata }, name, type, static: isStatic, private: isPrivate, metadata }: Reflect.ClassField.<T, TClass>) {
 	console.log('name:', name);
 	console.log('class:', className);
 	console.log('type:', type);
-	console.log('static:', static);
-	console.log('private:', private);
+	console.log('static:', isStatic);
+	console.log('private:', isPrivate);
 	classMetadata[metadataKey] = name; // Just an example
 	metadata[metadataKey] = name;
 }
@@ -1626,17 +1633,19 @@ namespace Reflect {
 const profiledOpsKey = Symbol('profiledOps');
 
 partial interface ClassOperatorMetadata {
-	[profiledOpsKey]?: { calls: uint64, totalTime: float64 } = { calls: 0, totalTime: 0 };
+	[profiledOpsKey]?: { calls: uint64, totalTime: number };
 }
 
 function profiled<T: type, TClass: type>(
 	{ operator, type: original, metadata }: Reflect.ClassOperator.<T, TClass>,
 ): T {
+	const stats: { calls: uint64, totalTime: number } = { calls: 0, totalTime: 0 };
+	metadata[profiledOpsKey] = stats;
 	return function(...args: [].<any>) {
 		const start = performance.now();
 		const result = original.call(this, ...args);
-		metadata[profiledOpsKey].totalTime += performance.now() - start;
-		metadata[profiledOpsKey].calls += 1;
+		stats.totalTime += performance.now() - start;
+		stats.calls += 1;
 		return result;
 	} := T;
 }
@@ -1688,12 +1697,14 @@ namespace Reflect {
 const memoKey = Symbol('memo');
 
 partial interface FunctionMetadata {
-	[memoKey]?: { maxSize: uint32 } = { maxSize: 1000 };
+	[memoKey]?: { maxSize: number };
 }
 
 function memo<T: type extends (...args: [].<any>) => any>(
 	{ type: original, metadata }: Reflect.Function.<T>,
 ): T {
+	const options = { maxSize: 1000 };
+	metadata[memoKey] = options;
 	const cache = new Map.<string, any>();
 	return function(...args: [].<any>) {
 		const key = JSON.stringify(args);
@@ -1701,7 +1712,7 @@ function memo<T: type extends (...args: [].<any>) => any>(
 			return cache.get(key);
 		}
 		const result = original(...args);
-		if (cache.size >= 1000) {
+		if (cache.size >= options.maxSize) {
 			cache.clear();
 		}
 		cache.set(key, result);
@@ -1711,7 +1722,7 @@ function memo<T: type extends (...args: [].<any>) => any>(
 
 @memo
 function fibonacci(n: uint32): uint64 {
-	if (n <= 1) return n;
+	if (n <= 1) return uint64(n);
 	return fibonacci(n - 1) + fibonacci(n - 2);
 }
 
@@ -2046,7 +2057,7 @@ enum example1 {
 }
 
 enum example2: string {
-	example
+	example = 'example'
 }
 ```
 
@@ -2096,7 +2107,7 @@ namespace Reflect {
 const enumLabelKey = Symbol('enumLabels');
 
 partial interface EnumEnumeratorMetadata {
-	[enumLabelKey]: Map.<string, string> = new Map();
+	[enumLabelKey]?: Map.<string, string>;
 }
 
 function label<T: type extends enum.<TValue>, TValue: type>(
@@ -2104,11 +2115,13 @@ function label<T: type extends enum.<TValue>, TValue: type>(
 	locale: string = 'en',
 	{ metadata }: Reflect.EnumEnumerator.<T, TValue>
 ) {
-	metadata[enumLabelKey].set(locale, label);
+	const labels = metadata[enumLabelKey] ?? new Map.<string, string>();
+	labels.set(locale, label);
+	metadata[enumLabelKey] = labels;
 }
 
 function getLabel<T: type extends enum.<TValue>, TValue: type>(value: T, locale: string = 'en'): string {
-	return Reflect.getMetadata.<Reflect.EnumEnumerator, T>(value)[enumLabelKey].get(locale);
+	return Reflect.getMetadata.<Reflect.EnumEnumerator, T>(value)[enumLabelKey]?.get(locale) ?? locale;
 }
 
 enum Status {
@@ -2169,11 +2182,11 @@ A naive example below that assumes we only want to run a validation for the whol
 const validatorsSymbol = Symbol('validators');
 
 partial interface ClassFieldMetadata {
-	[validatorsSymbol]?: [].<(value: any) => boolean> = [];
+	[validatorsSymbol]?: [].<(value: any) => boolean>;
 }
 
 function addValidators<T: type, TClass: type>({ name, metadata }: Reflect.ClassField.<T, TClass>, validator: (value: T) => boolean) {
-	metadata[validatorsSymbol].push(validator);
+	metadata[validatorsSymbol] = [...(metadata[validatorsSymbol] ?? []), validator];
 }
 
 function Length<TClass: type>(min: uint32, max: uint32, context: Reflect.ClassField.<string, TClass>) { // Can only be placed on string
@@ -2196,7 +2209,7 @@ function IsEmail<TClass: type>(context: Reflect.ClassField.<string, TClass>) {
 function validate<T: type>(o: T): boolean {
 	const fields = Reflect.getMetadata.<Reflect.ClassField, T>();
 	for (const [name, metadata] of Object.entries(fields)) {
-		for (const validator of metadata[validatorsSymbol]) {
+		for (const validator of metadata[validatorsSymbol] ?? []) {
 			if (!validator(o[name])) {
 				return false;
 			}
@@ -2241,7 +2254,7 @@ WIP: Trying to keep this example simple. This is a bit expensive in practice.
 const binaryWriter = Symbol('binary');
 
 partial interface ClassFieldMetadata {
-	[binaryWriter]: (packet: Packet, value: any) => void = (packet, value) => {};
+	[binaryWriter]?: (packet: Packet, value: any) => void;
 }
 
 // boolean
@@ -2255,7 +2268,7 @@ function data<N: uint32, TClass: type>({ metadata }: Reflect.ClassField.<uint.<N
 }
 
 // string
-function data<LengthType: type extends uint.<_> = uint16, TClass: type>({ metadata }: Reflect.ClassField.<string, TClass>) {
+function data<TClass: type, LengthType: type extends uint.<_> = uint16>({ metadata }: Reflect.ClassField.<string, TClass>) {
 	metadata[binaryWriter] = (packet, value: string) => packet.write.<string, LengthType>(value);
 }
 
@@ -2273,7 +2286,9 @@ function binarySerialize<T: type>(packet: Packet, item: T) {
 	// Naively iterate all fields
 	const fields = Reflect.getMetadata.<Reflect.ClassField, T>();
 	for (const [name, metadata] of Object.entries(fields)) {
-		metadata[binaryWriter](packet, item[name]);
+		const write = metadata[binaryWriter];
+		if (write === undefined) throw new TypeError('Missing binary writer');
+		write(packet, item[name]);
 	}
 }
 

@@ -75,10 +75,10 @@ let good: uint8 = do { done: { 1; break done; "unreachable"; } }; // 1
 
 The expected type reaches the actual producing expression, including one carried through a break. Unreachable lexical tails do not contribute. Branches join their outcomes; switch entries follow reachable fall-through; normally completing `finally` preserves the incoming completion, while an abrupt `finally` replaces it. An exit not consumed inside the expression remains abrupt. All-abrupt outcomes give `never`; an empty normal completion gives `undefined`. Unknown or budget-limited analysis supplies no proof of incompatibility. The restrictions on declaration and loop completions still apply.
 
-The `switch` rule is the design's own rule rather than the obvious one. An exhaustive `switch` - every enumerator, every direct subclass, or a `default` - takes no path where nothing ran, so it contributes no `undefined`. This is the same conclusion the README draws for a `switch` that maps a value to a type: because exhaustiveness is checked, such a `switch` yields a type object rather than `undefined`. A `switch` that is *not* exhaustive does contribute `undefined`, which is what makes the second line below an error:
+The `switch` rule is the design's own rule rather than the obvious one. An exhaustive `switch` - every enumerator, sealed case or value of a finite literal or Boolean discriminant, or a `default` - takes no path where nothing ran, so it contributes no `undefined`. This is the same conclusion the README draws for a `switch` that maps a value to a type: because exhaustiveness is checked, such a `switch` yields a type object rather than `undefined`. A `switch` that is *not* exhaustive does contribute `undefined`, which is what makes the second line below an error:
 
 ```js
-const t: type = do { switch (kind) { case 'int': int32; case 'float': float64; } };  // not exhaustive: type | undefined
+const t: type = do { switch (kind) { case 'int': int32; case 'float': float64; } };  // complete for kind: 'int' | 'float'
 const u: uint8 = do { switch (s) { case 'a': 1; } };                                 // Error: uint8 | undefined
 ```
 

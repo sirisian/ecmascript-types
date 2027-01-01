@@ -249,14 +249,14 @@ value class Quaternion {
 
 ## Portable Widths
 
-```vector.<T, N>``` takes any lane count, which is the portable shape - a kernel is written once against a width - but the width that runs best differs by target: 128 bits on WebAssembly and baseline x86-64, 256 on AVX2, 512 on AVX-512, 128 on AArch64. ```vector.preferredLanes(T)``` is a compile-time constant giving the platform's natural lane count for element type ```T```, so a kernel can pick the width the machine wants without branching on it:
+```vector.<T, N>``` takes any lane count, which is the portable shape - a kernel is written once against a width - but the width that runs best differs by target: 128 bits on WebAssembly and baseline x86-64, 256 on AVX2, 512 on AVX-512, 128 on AArch64. ```T.preferredLanes``` is a compile-time constant giving the platform's natural lane count for element type ```T```, so a kernel can pick the width the machine wants without branching on it:
 
 ```js
-const Lanes = vector.preferredLanes(float32); // 4, 8, or 16 depending on the target
-type FloatBatch = vector.<float32, Lanes>;
+// A scalar interpreter can return 1. SIMD targets might return 4, 8, or 16.
+type FloatBatch = vector.<float32, float32.preferredLanes>;
 ```
 
-It is a value generic argument like any other constant, so a generic pass over a column reads it once and specializes. A vector wider than the hardware supports is not an error: an operation on it lowers to a sequence over the hardware width - two ```float32x4``` operations for a ```float32x8``` on a 128-bit target - so ```vector.<float32, 8>``` is always defined, just not always one instruction. Writing ```vector.<float32, vector.preferredLanes(float32)>``` is how a kernel stays both portable and optimal.
+It is a value generic argument like any other constant, so a generic pass over a column reads it once and specializes. A vector wider than the hardware supports is not an error: an operation on it lowers to a sequence over the hardware width - two ```float32x4``` operations for a ```float32x8``` on a 128-bit target - so ```vector.<float32, 8>``` is always defined, just not always one instruction. Writing ```vector.<float32, float32.preferredLanes>``` is how a kernel stays both portable and optimal.
 
 Gather, scatter, and masked load and store are not in the first version. They are the operations that vectorize an indirect or predicated loop - reading ```data[index[i]]``` across lanes, or storing only where a mask is set - and they matter for exactly the entity-component sweeps this proposal is aimed at, but WebAssembly's ```simd128``` does not have them either, so a portable baseline cannot assume them. They are named here as a deliberate gap rather than an oversight; a later version would add them as methods on ```vector.<T, N>``` that lower to the portable width the same way the arithmetic operators already do.
 

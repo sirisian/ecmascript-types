@@ -14,7 +14,7 @@ Features exercised:
 
 Four channels, gamma-encoded sRGB, packed. ```Color``` is a value class whose every field has a layout: four bytes, alignment 1, no per-object header. The cast from a hex string is declared here too, so a string literal becomes a color wherever one is expected.
 
-<!-- run -->
+<!-- run: setup color -->
 ```js
 value class Color {
 	r: uint8;
@@ -97,6 +97,7 @@ function gradientRow(row: [].<Color>, left: Color, right: Color) {
 
 sRGB channels are gamma-encoded, so adding or averaging them directly is wrong - a half-covered red over green is muddy rather than the color the coverage implies. Correct compositing decodes to linear light, works there, and encodes back. The linear color is one ```float32x4```, premultiplied so the Porter-Duff *over* operator is a single add. It is a nominal class rather than an alias of ```float32x4```, so ```over``` and ```+``` belong to it and not to every vector of four floats:
 
+<!-- run: setup color -->
 ```js
 function srgbToLinear(c: float32): float32 {
 	return Math.pow(c, 2.2); // Approximation of the sRGB transfer curve
@@ -151,7 +152,7 @@ partial class Color {
 
 Flattening a stack of layers is then a fold in linear space, encoding once at the end. The casts make the boundaries invisible: a ```Color``` becomes a ```LinearColor``` at the ```over``` argument, and the accumulator becomes a ```Color``` at the ```return```:
 
-<!-- run -->
+<!-- run: with color -->
 ```js
 // Composite bottom-to-top: each layer goes over the accumulated result.
 function flatten(layers: [].<Color>): Color {

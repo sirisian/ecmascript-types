@@ -62,7 +62,7 @@ It is an ordinary generic alias rather than a built-in, because nothing about it
 
 An optional iterator-result property `value?: T` reads as `T | undefined` on a possible non-terminal result. Preserve that absence alternative in loops, spreads, destructuring and delegation, then apply the selected protocol's await stages. A real async iterator does not separately await its yielded value for `for await`; async-from-sync does. Required truthy `done` removes a yield contribution, while a delegated completion is checked where consumed. Optionality alone is not a reason to forget the known type.
 
-The iteration interfaces are the ```...``` operator from the main proposal's typed iteration section, expressed as interface requirements. ```*operator...()``` is how a class declares ```[Symbol.iterator]```, so these are the same member the [iteration types](README.md) state:
+Synchronous iteration can use the iteration operator. Async iterables expose the standard symbol method.
 
 ```js
 interface Iterable<T: type> {
@@ -70,7 +70,7 @@ interface Iterable<T: type> {
 }
 
 interface AsyncIterable<T: type> {
-	async *operator...(): T;
+	[Symbol.asyncIterator](): AsyncIterator.<T>;
 }
 ```
 

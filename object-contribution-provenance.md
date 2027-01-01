@@ -13,8 +13,12 @@ const a = make(), b = make();
 const holder = { get: a.get };
 function replace(target: any) { target.get = b.get; }
 replace(holder);
-const extracted = holder.get; // TypeError: a different evaluated family
+const extracted = holder.get; // Accepted for this inferred result.
 ```
+
+The [escaped local class result rule](escaped-local-class-results.md) governs this example. Another call to `make` evaluates the class again. The inferred result names the same declaration with the same type arguments, so the final read succeeds. A different declaration, different application arguments or an explicit contract tied to one evaluated class can still distinguish the values.
+
+The discussion below records the earlier identity analysis. Apply its per-evaluation checks only to contracts that retain such an identity.
 
 `get` publishes this activation's `P<C>` from its annotated local. The shorthand property retains that callable contract, and the object contribution anchors `make`. Its successful result and immutable initialization retain the established view. Replacing the backing property through `any` does not replace that view. The final extraction checks the obtained callable against the established contract; it does not invoke it. Replacing the property with `a.get` succeeds. This case is a missing factory-publication defect, not evidence that generic family identities should be compared differently.
 

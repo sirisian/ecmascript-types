@@ -1508,3 +1508,15 @@ Generic decorators work as expected, and the [decorators](decorators.md) extensi
 A generic alias whose `where` reads `this` creates a value refinement for each application. Its unary predicate captures the declaration's lexical and private environment and the application's converted type and value arguments. Repeating an application in the same declaration activation reuses the predicate; another activation does not merge its closure with the first.
 
 For example, `type Below<N: uint32> = uint32 where this < N;` compares a candidate `uint32` with the retained `uint32` value of `N`, including after the declaring function returns. A clause that does not read `this` keeps its specialization-predicate meaning. A predicate-bearing builder result follows the same identity rule: caching must not replace a fresh captured closure with an older one.
+
+### Construction and instance variance
+
+A constructor can receive the value a covariant class will publish. A caller holding the resulting instance cannot invoke that constructor on it again. A writable member or a method taking `T` would allow an input through the instance and still fails the variance check. A method written as `['constructor'](x: T)` is such a method.
+
+```js
+class Some<out T: type> {
+  readonly value: T;
+  constructor(value: T) { this.value = value; }
+}
+const one = new Some(1);
+```

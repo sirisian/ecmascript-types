@@ -150,13 +150,13 @@ k === Composite.<CacheKey>({ id: 7, page: 0 });  // true, same contents
 
 Checking an existing composite preserves its identity and its set of keys. Given `const c = Composite({ (id: uint32): 7 })`, a dynamic check against `Composite.<CacheKey>` succeeds. Calling `Composite.<CacheKey>(c)` returns `c`, leaving `'page' in c` false and `c.page` undefined. The value differs from `k`. A frozen input with a mismatched numeric width fails the check, even at a constructor call. To build a new value with conversions or filled defaults, supply an ordinary source such as `{ id: c.id }`.
 
-**Value class instances convert in both directions.** ```Composite(v)``` on a value type class instance reads its public fields - own, enumerable, typed - and interns a composite of them. For the way back, this document extends the ```:=``` literal rule to composite sources: ```composite := Vector2``` fills the class layout directly and runs no constructor, the treatment [serialization](serialization.md) already gives parsed runtime data, and a frozen canonical composite is as good a source as the literal that made it. The bridge is two spellings, both explicit:
+**From a value class to a composite and back.** `Composite(v)` interns the own enumerable public fields of a value class instance. To create a fresh instance from those fields, supply an object literal to the ordinary class conversion. This makes the choice of fields explicit.
 
 ```js
 value class Vector2 { x: float32; y: float32; }
 const v = new Vector2();
 const key = Composite(v);            // Composite.<{ x: float32; y: float32 }>
-const w = key := Vector2;            // a fresh Vector2 copy of those fields
+const w = { x: key.x, y: key.y } := Vector2; // a fresh Vector2
 ```
 
 Two prints of that bridge to keep in view. Private fields are not properties, so they don't reach the composite: two instances differing only in ```#hidden``` state produce the *same* composite, which is correct for a key but surprising for a fingerprint. And the class's nominal brand is dropped - ```Composite``` is structural, so two different value classes with identical field names and types intern together. A program that wants the brand in the key puts the type in the key, and interned type objects make that free: ```Composite({ kind: Vector2, x: v.x, y: v.y })```.

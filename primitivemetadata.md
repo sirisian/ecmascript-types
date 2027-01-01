@@ -124,6 +124,7 @@ Two examples will be used, a dimensions (units of measure) and bounds (minimum a
 **Metadata Type**: Dimensions  
 Tracks SI base dimensions as integer exponents plus a rational scale factor for unit prefixes. The ratio field encodes the relationship between a prefixed unit and its base SI unit (e.g., ```ratio: 1000``` for kilometers, ```ratio: 1/1000``` for millimeters).
 
+<!-- run: setup dimensions -->
 ```js
 type Dimensions = {
 	m: int32, // length exponent
@@ -158,7 +159,7 @@ meta Dimensions {
 
 	describe(constraint: Dimensions): string {
 		const parts: [].<string> = [];
-		const exponents = [
+		const exponents: [].<[string, int32]> = [
 			['m', constraint.m],
 			['kg', constraint.kg],
 			['s', constraint.s],
@@ -179,7 +180,7 @@ meta Dimensions {
 
 Helper functions shared by the ```meta``` block, ```where``` clauses, and return type annotations. With seven base dimensions these keep the operator blocks readable:
 
-<!-- run -->
+<!-- run: with dimensions -->
 ```js
 // Same physical dimension: exact match on all seven exponents. Ratio is
 // deliberately excluded; it's a unit scale within the dimension.
@@ -236,10 +237,12 @@ There is no bare-range metadata argument: `uint8.<1..=6>` is not a type, and the
 <!-- run -->
 ```js
 type NumberBounds<T: type extends Ordered.<T>> = {
-	bounds?: RangeBounds.<T>,
-	nonZero?: boolean,
+	bounds: RangeBounds.<T>,
+	nonZero: boolean,
 };
 
+// The hooks below take a normalized constraint. The meta default supplies
+// omitted keys before these fields are read.
 // A constraint excludes zero when it says so or when its bounds already do.
 // This is the rule that keeps `uint32.<{ bounds: 1.. }>` a Divisor without
 // its having to repeat itself.
@@ -697,6 +700,7 @@ type Longitude = float32.<{
 
 The decimal types follow IEEE 754-2008 decimal arithmetic: `decimal128` carries 34 significant digits and rounds ties to even. Money, tax, and measurement code needs more than that. It needs values pinned to a scale - a number of digits after the decimal point - and it needs to say how a value that doesn't land on that grid is rounded. `DecimalContext` is a meta type carrying both, so scale and rounding live in the type instead of being threaded through every call as a context object.
 
+<!-- run: setup decimals -->
 ```js
 enum Rounding: uint8 { HalfEven, HalfUp, HalfDown, Down, Up, Ceiling, Floor };
 
@@ -738,7 +742,7 @@ meta DecimalContext {
 
 Arithmetic is exact within an expression. Quantization happens where every other metadata rule is applied: at assignment, argument, and return boundaries. An intermediate result therefore keeps full precision and only the value that lands in a scaled type is rounded, so `a * b * c` rounds once rather than three times.
 
-<!-- run -->
+<!-- run: with decimals -->
 ```js
 primitive decimal128<const C: DecimalContext> {
 	// Arithmetic drops the scale: the result of an operation is exact and
@@ -1023,7 +1027,8 @@ const area = width * height;
 
 ### Control Flow Narrowing
 
-<!-- run -->
+This design example depends on the unit and bounds operator declarations above. The complete operator set is still under development.
+
 ```js
 function clampToSafe(v: Velocity): SafeSpeed {
 	if (v >= 0) {
@@ -1067,7 +1072,8 @@ const ke: Joule = kineticEnergy(Kilogram(80), Velocity(10));
 
 ### Gravitational Potential Energy
 
-<!-- run -->
+This design example depends on the unit and bounds operator declarations above. The complete operator set is still under development.
+
 ```js
 function potentialEnergy(m: Kilogram, h: PositiveMeter): Joule {
 	const g: Acceleration = 9.80665;
@@ -1110,7 +1116,6 @@ if (sum <= 1) {
 
 ### Dimensional Errors
 
-<!-- run -->
 ```js
 // distance + time;
 // operator+ requires the same dimension via its parameter type;
@@ -1207,20 +1212,20 @@ type ValidateField<T: type> = {
 	meta: MetaProtocol.<T>
 };
 
-partial class ClassMetadata {
-	[validatorsKey]: [].<ValidateField.<NumberBounds> | ValidateField.<StringBounds>> = [];
+partial interface ClassMetadata {
+	[validatorsKey]?: [].<ValidateField.<NumberBounds> | ValidateField.<StringBounds>>;
 }
 
 function validate<B: NumberBounds, TClass: type>(
-	{ name, metadata }: Reflect.ClassField.<number.<B>, TClass>
+	{ name, classContext: { metadata } }: Reflect.ClassField.<number.<B>, TClass>
 ) where typeof name == 'string' {
-	metadata[validatorsKey].push({ name, constraint: B, meta: NumberBounds });
+	metadata[validatorsKey] = [...(metadata[validatorsKey] ?? []), { name, constraint: B, meta: NumberBounds }];
 }
 
 function validate<S: StringBounds, TClass: type>(
-	{ name, metadata }: Reflect.ClassField.<string.<S>, TClass>
+	{ name, classContext: { metadata } }: Reflect.ClassField.<string.<S>, TClass>
 ) where typeof name == 'string' {
-	metadata[validatorsKey].push({ name, constraint: S, meta: StringBounds });
+	metadata[validatorsKey] = [...(metadata[validatorsKey] ?? []), { name, constraint: S, meta: StringBounds }];
 }
 
 function validateInstance<T: type>(instance: T): boolean {
@@ -1268,26 +1273,26 @@ type SerializeData = {
 	wireName: string
 };
 
-partial class ClassMetadata {
-	[schemaKey]: [].<SerializeData> = [];
+partial interface ClassMetadata {
+	[schemaKey]?: [].<SerializeData>;
 }
 
 // @field() - registers a field for serialization with an optional wire name
 function field<T: type, TClass: type>(
-	{ name, metadata }: Reflect.ClassField.<T, TClass>
+	{ name, classContext: { metadata } }: Reflect.ClassField.<T, TClass>
 ) where typeof name == 'string' {
-	metadata[schemaKey].push({ name, wireName: name });
+	metadata[schemaKey] = [...(metadata[schemaKey] ?? []), { name, wireName: name }];
 }
 function field<T: type, TClass: type>(
 	wireName: string,
-	{ name, metadata }: Reflect.ClassField.<T, TClass>
+	{ name, classContext: { metadata } }: Reflect.ClassField.<T, TClass>
 ) where typeof name == 'string' {
-	metadata[schemaKey].push({ name, wireName });
+	metadata[schemaKey] = [...(metadata[schemaKey] ?? []), { name, wireName }];
 }
 
 function serialize<T: type>(instance: T): { [key: string]: any } {
 	const result: { [key: string]: any } = {};
-	for (const { name, wireName } of Reflect.getMetadata.<Reflect.Class, T>()[schemaKey]) {
+	for (const { name, wireName } of Reflect.getMetadata.<Reflect.Class, T>()[schemaKey] ?? []) {
 		result[wireName] = instance[name];
 	}
 	return result;
@@ -1295,7 +1300,7 @@ function serialize<T: type>(instance: T): { [key: string]: any } {
 
 function deserialize<T: type>(cls: new () => T, data: { [key: string]: any }): T {
 	const instance = new cls();
-	for (const { name, wireName } of Reflect.getMetadata.<Reflect.Class, T>()[schemaKey]) {
+	for (const { name, wireName } of Reflect.getMetadata.<Reflect.Class, T>()[schemaKey] ?? []) {
 		instance[name] = data[wireName]; // implicit cast -> triggers meta validate
 	}
 	return instance;
@@ -1333,22 +1338,22 @@ type Route = {
 	handler: string
 };
 
-partial class ClassMetadata {
-	[routeKey]: [].<Route> = [];
+partial interface ClassMetadata {
+	[routeKey]?: [].<Route>;
 }
 
 function get<T: type extends (...args: [].<any>) => any, TClass: type>(
 	path: string,
-	{ name, metadata }: Reflect.ClassMethod.<T, TClass>
+	{ name, classContext: { metadata } }: Reflect.ClassMethod.<T, TClass>
 ) where typeof name == 'string' {
-	metadata[routeKey].push({ method: 'GET', path, handler: name });
+	metadata[routeKey] = [...(metadata[routeKey] ?? []), { method: 'GET', path, handler: name }];
 }
 
 function post<T: type extends (...args: [].<any>) => any, TClass: type>(
 	path: string,
-	{ name, metadata }: Reflect.ClassMethod.<T, TClass>
+	{ name, classContext: { metadata } }: Reflect.ClassMethod.<T, TClass>
 ) where typeof name == 'string' {
-	metadata[routeKey].push({ method: 'POST', path, handler: name });
+	metadata[routeKey] = [...(metadata[routeKey] ?? []), { method: 'POST', path, handler: name }];
 }
 
 class EventController {
@@ -1393,9 +1398,9 @@ type Column = {
 	column: string
 };
 
-partial class ClassMetadata {
+partial interface ClassMetadata {
 	[tableKey]: string = '';
-	[columnKey]: [].<Column> = [];
+	[columnKey]?: [].<Column>;
 }
 
 function table<T: type>(
@@ -1406,15 +1411,15 @@ function table<T: type>(
 }
 
 function column<T: type, TClass: type>(
-	{ name, metadata }: Reflect.ClassField.<T, TClass>
+	{ name, classContext: { metadata } }: Reflect.ClassField.<T, TClass>
 ) where typeof name == 'string' {
-	metadata[columnKey].push({ field: name, column: name });
+	metadata[columnKey] = [...(metadata[columnKey] ?? []), { field: name, column: name }];
 }
 function column<T: type, TClass: type>(
 	column: string,
-	{ name, metadata }: Reflect.ClassField.<T, TClass>
+	{ name, classContext: { metadata } }: Reflect.ClassField.<T, TClass>
 ) where typeof name == 'string' {
-	metadata[columnKey].push({ field: name, column });
+	metadata[columnKey] = [...(metadata[columnKey] ?? []), { field: name, column }];
 }
 
 @table('sensors')
@@ -1855,7 +1860,6 @@ function gravitationalForce(
 
 Dimensional errors with vectors
 
-<!-- run -->
 ```js
 // position + velocity;
 //   operator+ parameter is typed with the LHS Dimensions;

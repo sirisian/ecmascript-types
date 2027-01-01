@@ -2,6 +2,8 @@
 
 Current status of this proposal is -1. It's in a theoretical state at the moment to better understand how types could function in Javascript and the long-term future benefits or complications they could cause to future proposals.
 
+Run `node scripts/check-examples.mjs` from this checkout to check the marked examples with a built sibling `engine262-proposal-runtime-types` checkout. You can pass the path to `lib/engine262.mjs` as the first argument. Each example runs in a fresh realm with its declared setup. The script checks normal completion or an expected runtime TypeError. Use an explicit assertion inside a block to check its result.
+
 ## Rationale
 
 With TypedArrays and classes finalized, ECMAScript is in a good place to finally discuss types again. The demand for types as a different approach to code has been so strong in the past few years that separate languages have been created to deal with the perceived shortcomings. Types won't be an easy discussion, nor an easy addition, since they touch a large amount of the language; however, they are something that needs rigorous discussion.
@@ -650,7 +652,7 @@ function area(s: Shape): float64 {
 
 A union of literals is what the ```keyof``` operator of the [type objects](typeobjects.md) extension produces, and what the [dependent record types](dependentrecordtypes.md) document uses for its discriminant fields and its JSON-Schema ```const```/```enum``` mappings. A single literal also refines a primitive to one value; a *range* of a primitive's values is expressed with [primitive metadata](primitivemetadata.md) instead.
 
-What literal types deliberately do not do is drive ```switch``` exhaustiveness. A union of literals is not a closed set for the exhaustiveness check, which stays reserved to enums and sealed classes as the exhaustiveness section explains, so a closed set of strings intended for an exhaustive ```switch``` is an ```enum``` over ```string```.
+A union of literal types can prove that a `switch` covers every possible input. An omitted label is allowed for a literal union. Choose an enum or sealed hierarchy when adding a case must alert callers. See [Exhaustiveness and its Limits](#exhaustiveness-and-its-limits).
 
 ### any Type
 
@@ -736,16 +738,16 @@ let a: shared [4].<uint8>;
 ### Mixing Variable-length and Fixed-length Arrays
 
 ```js
-function f(c: boolean): [].<uint8> { // default case, return a resizable array
-  let a: [4].<uint8> = [0, 1, 2, 3];
-  let b: [6].<uint8> = [0, 1, 2, 3, 4, 5];
-  return c ? a : b;
+function bytes(c: boolean): [].<uint8> {
+  const a: [4].<uint8> = [0, 1, 2, 3];
+  const b: [6].<uint8> = [0, 1, 2, 3, 4, 5];
+  return c ? [...a] : [...b];
 }
 
-function f(c: boolean): [6].<uint8> { // Resizes a if c is true
-  let a: [4].<uint8> = [0, 1, 2, 3];
-  let b: [6].<uint8> = [0, 1, 2, 3, 4, 5];
-  return c ? a : b;
+function padded(c: boolean): [6].<uint8> {
+  const a: [4].<uint8> = [0, 1, 2, 3];
+  const b: [6].<uint8> = [0, 1, 2, 3, 4, 5];
+  return c ? [...a, 0, 0] : b;
 }
 ```
 
@@ -787,7 +789,8 @@ let triple: [uint8, uint8, uint8] = [255, 0, 128];
 A proven constant index retains a required tuple position's type. A literal-typed key such as `i: 0`, or an unannotated numeric `const i = 0`, selects the same position as `t[0]`. Calls, reads, stores and borrows through it use that position's contract, and a proven negative, fractional or out-of-range fixed-tuple index is an early type error. Key facts respect lexical shadowing and explicit annotations, including `any`. General numeric indexing and positions whose presence or correspondence depends on defaults or a rest remain subject to runtime checks.
 
 ```js
-function update(t: [uint8]) {
+function update() {
+  const t: [uint8] = [1];
   const i = 0;
   t[i] = 2;       // Valid uint8 store
   // t[i]();     // Early type error: uint8 is not callable
@@ -1882,10 +1885,10 @@ The same reliable construction facts apply to `extends`. A participating type th
 The rule requires participation by the function's typed signature, reference/type parameters, a non-`any` binding annotation, or the class's typed declarations. Merely annotating an unrelated parameter does not change an ordinary expression such as `new (() => 1)()`: that retains its runtime exception. Explicit `any` and unknown values retain runtime checks.
 
 ```js
-let a: (int32, string) => string; // hold a reference to a signature of this type
-let b: () => void; // the arrow is always written, even with no parameters
+let a: (int32, string) => string = (n, s) => s + n;
+let b: () => void = () => {};
 let c = (s: string, x: int32) => s + x; // implicit return type of string
-let d = (x: uint8, y: uint8): uint16 => x + y; // explicit return type
+let d = (x: uint8, y: uint8): uint16 => uint16(x) + uint16(y); // widen before adding
 let e = (x: uint8) => x * x; // a single typed parameter still takes its parentheses
 let f = x => x * x; // an untyped parameter does not, as today
 ```
@@ -1898,7 +1901,7 @@ The arrow is part of a function type, so a parenthesized type is always just a t
 
 ```js
 let a: (uint8); // A uint8. Parentheses group, they do not make a function type
-let b: () => void; // A function taking nothing and returning nothing
+let b: () => void = () => {}; // A function taking nothing and returning nothing
 ```
 
 An arrow function's parameter list is parenthesized whenever a parameter is typed, because otherwise the parameter's colon cannot be told from the conditional operator's:
@@ -2305,13 +2308,13 @@ In `{ n: value: boolean }`, `value` is the renamed binding and `boolean` is its 
 Array destructuring with default values:
 
 ```js
-[a: uint32 = 1, b: float32 = 2] = f();
+const [a: uint32 = 1, b: float32 = 2] = [];
 ```
 
 Object destructuring with default values:
 
 ```js
-({ (a: uint8) = 1, (b: uint8) = 2 } = { a: 2 });
+const { (a: uint8) = 1, (b: uint8) = 2 } = { a: 2 };
 ```
 
 Object destructuring with default value and new name:
@@ -2386,7 +2389,7 @@ Object rest always collects a fresh ordinary, non-callable Object. Even when the
 https://github.com/tc39/proposal-object-rest-spread
 
 ```js
-let { (x: uint8), ...(y:{ (a: uint8), (b: uint8) }) } = { x: 1, a: 2, b: 3 };
+let { (x: uint8), ...y: { a: uint8, b: uint8 } } = { x: 1, a: uint8(2), b: uint8(3) };
 x; // 1
 y; // { a: 2, b: 3 }
 ```
@@ -2394,9 +2397,10 @@ y; // { a: 2, b: 3 }
 Renaming:
 
 ```js
-let { (x: uint8): a, ...(b:{ (a: uint8): x, (b: uint8): y }) } = { x: 1, a: 2, b: 3 };
+let { (x: uint8): a, ...rest: { a: uint8, b: uint8 } } = { x: 1, a: uint8(2), b: uint8(3) };
+const { a: x, b: y } = rest;
 a; // 1
-b; // { x: 2, y: 3 }
+[x, y]; // [2, 3]
 ```
 
 ### Typed return values for destructuring
@@ -2427,29 +2431,27 @@ const { a, b } = f();
 
 Object defaults:
 ```js
-function f():{ a: uint8; b: float32 = 10; } {
+function f():{ a: uint8; b?: float32 = 10; } {
   return { a: 1 };
 }
 const { a, b } = f(); // { a: 1, b: 10 }
 ```
 
-Overloaded example for the return type:
-```js
-function f(): [int32] {
-  return [1];
-}
-function f(): [int32, int32] {
-  return [2, 3];
-}
-function f(): { a: uint8; b: float32; } {
-  return { a: 1, b: 2 };
-}
-const [a] = f(); // a is 1
-const [b, ...c] = f(); // b is 2 and c is [3]
-const { a: d, b: e } = f(); // d is 1 and e is 2
-```
+A destructuring pattern can read part of a larger value. A single binding could read either tuple below, so the pattern alone cannot select an overload. Give the result a destination type and destructure the selected value.
 
-Overload selection from a destructuring pattern prefers the signature whose shape the pattern matches exactly. An array pattern without a rest element selects the signature with the same arity, an array pattern with a rest element selects the longest matching signature, and an object pattern selects the signature containing every destructured property. If no unique signature matches, a TypeError is thrown and an explicit type is required as shown below.
+<!-- run -->
+```js
+function f(): [int32] { return [1]; }
+function f(): [int32, int32] { return [2, 3]; }
+function f(): { a: uint8; b: float32; } { return { a: 1, b: 2 }; }
+
+const one: [int32] = f();
+const [a] = one; // 1
+const two: [int32, int32] = f();
+const [b, ...c] = two; // 2 and [3]
+const record: { a: uint8; b: float32; } = f();
+const { a: d, b: e } = record; // 1 and 2
+```
 
 See the section on overloading return types for more information: https://github.com/sirisian/ecmascript-types#overloading-on-return-type
 
@@ -2525,10 +2527,9 @@ A more complex example:
 ```js
 interface A { a: uint32; }
 interface B { a: string; }
-function f(a: A) {}
-function f(b: B) {}
-function g(a: A | B) {
-  a.a = 10; // "10" because parameter 'a' implements B
+function g(item: A | B) {
+  if (item is A) item.a = 10;
+  else item.a = '10';
 }
 g({ a: 'a' });
 ```
@@ -2593,21 +2594,18 @@ let mixed: { a: uint32, b: string } = { a: 1, b: 'x' };
 
 The value type is covariant here, unlike a writable named member, which is invariant. A signature does not name a slot a program can be relied on to write through - a property it admits is admitted by its key, not declared - so the layout argument that makes a named member invariant does not reach it. A property the target declares by name is judged as a named member and is not compared against the signature.
 
-#### Array Interfaces
+#### Named tuples
 
-```js
-interface IExample [
-  string,
-  uint32,
-  string? // Optional item. A default value can be assigned like:
-  // string? = 'c'
-]
-```
+Use a type alias for a positional contract. A trailing default supplies an omitted value.
 
+<!-- run -->
 ```js
+type IExample = [string, uint32, string = 'c'];
+
 function f(): IExample {
   return ['a', 1];
 }
+f()[2]; // 'c'
 ```
 
 #### Function Interfaces
@@ -2868,6 +2866,8 @@ The initializer above establishes the obligations of the receiving binding. The 
 
 ### Typed Assignment
 
+For inferred storage, each literal alternative of a conditional widens independently. In `const names := [ready ? 'yes' : 'no']`, the element type is `string`. An explicit `[].<'yes' | 'no'>` keeps the restriction.
+
 A variable by default is typed ```any``` meaning it's dynamic and its type changes depending on the last assigned value. As an example one can write:
 
 ```js
@@ -2912,12 +2912,12 @@ class B extends A {}
 const f: A = new B(); // This might not even be useful to allow
 ```
 
-This assignment also works with destructuring:
+A destructuring declaration uses `=` and places any required contracts on its bindings.
 
+<!-- run -->
 ```js
-let { a, b } := { (a: uint8): 1, (b: uint32): 2 }; // a is type uint8 and b is type uint32
+let { (a: uint8), (b: uint32) } = { a: 1, b: 2 };
 ```
-
 
 ### Counters
 
@@ -2988,6 +2988,17 @@ Default and rest parameters expand the accepted arities. A declaration pair is i
 See the [decorators](decorators.md) extension's function reflection for how a name's signatures are exposed at runtime.
 
 #### Overload Resolution
+
+A literal parameter can select a signature by its value. In the example below an argument held as `any` selects the same way once its value is known. A tuple can supply its stored position types and a built-in instance can supply its ordinary prototype chain. Ranking does not read an accessor, trap or iterator merely to try a signature. Argument binding checks the winner.
+
+<!-- run -->
+```js
+function open(mode: 'r'): string { return 'reading'; }
+function open(mode: 'w'): string { return 'writing'; }
+open('w'); // 'writing'
+```
+
+An implementation and its abstract declaration can name the same required input types. A positional array or object literal then receives that common context.
 
 When an [argument has type `any`](erased-overload-arguments.md), check the names, argument count, other inputs, reference requirements and declared result context that are already known. If an unknown argument still matters, select the overload when the values are available. In `pick(k)` with String and Boolean overloads and `k: any`, a String selects the String overload. An extra argument in `pick(k, 1)` can still be a type error before evaluation. [Copying a value of type `any`](gradual-overload-inputs.md) into `const x = k` keeps this check and the possible results of a stable group.
 
@@ -3117,15 +3128,14 @@ TODO: Does this work with intersection and union types?
 type FloatType = { type: 'float', min: float32, max: float32 };
 type IntType = { type: 'int', min: int32, max: int32 };
 type Shared = { label: string };
-type Mixed = (FloatType | IntType) & Shared;
-
+type Mixed = (FloatType & Shared) | (IntType & Shared);
 function f(...mixed: [].<Mixed>) {
-  // Do something with label
-  // ...
-  match (mixed) {
-    when FloatType: { /* float handling */ }
-    when IntType: { /* int handling */ }
-  } // Covered: the intersection distributes into two cases, so no default
+  for (const item of mixed) {
+    match (item.type) {
+      when 'float': { /* float handling */ }
+      when 'int': { /* integer handling */ }
+    }
+  }
 }
 ```
 
@@ -3143,8 +3153,8 @@ f('a', 0, 1, 2, 3);
 ```
 Rest parameters are valid for signatures. An unnamed parameter is written as its type, so an unnamed rest parameter is ```...``` followed by its type:
 ```js
-let a: (...[].<uint8>) => void;
-let b: (...args: [].<uint8>) => void; // The same signature, with the parameter named
+let a: (...[].<uint8>) => void = (...xs: [].<uint8>) => {};
+let b: (...args: [].<uint8>) => void = a;
 ```
 Multiple rest parameters can be used:
 ```js
@@ -3323,7 +3333,7 @@ for (const a: int32 of f()) {}
 
 #### The Iteration Operator
 
-Classes and object literals define their iteration protocol with the ```...``` operator rather than assigning ```Symbol.iterator``` by hand. It's a generator method, and like every other operator it overloads on its signature, here the yield type:
+A class can define synchronous iteration with `*operator...()`. An object literal uses the generator method `*[Symbol.iterator]()`.
 
 ```js
 class Grid {
@@ -3337,12 +3347,12 @@ class Grid {
 const g = new Grid();
 ```
 
-The consuming type selects the overload, following the same rules as typed destructuring:
+A typed iteration destination can request a particular yield type. Selection between different yield types is a design goal. The interpreter currently exposes the first declaration through the ordinary iterator protocol.
 
 ```js
 const a: [].<int32> = [...g]; // [1, 2, 3]
 for (const [a: int32, b: int32] of g) {} // [[0, 1], [1, 2], [2, 3]] overload
-// const b = [...g]; // TypeError: ambiguous iteration, annotate the receiving type
+const b = [...g]; // Ordinary iteration uses the first declaration.
 ```
 
 ```[Symbol.iterator]``` remains the underlying protocol. ```*operator...()``` defines it, and untyped code iterating the object uses the first declared overload for compatibility. A class with a single ```*operator...()``` iterates everywhere without annotations.
@@ -3365,7 +3375,7 @@ For the built-in typed arrays, ```for...of``` with the default iterator is speci
 
 #### Async Iteration
 
-```async function*``` types the same way with ```AsyncGenerator.<Y, R, N>```, and ```async *operator...()``` defines ```[Symbol.asyncIterator]```:
+Use an async generator with an `AsyncGenerator.<Y, R, N>` result. An async iterable defines an `[Symbol.asyncIterator]` method.
 
 ```js
 async function* f(): AsyncGenerator.<uint8, void, void> {
@@ -3381,7 +3391,7 @@ interface AsyncIterator<T: type, R: type = void, N: type = void> {
   next(value?: N): Promise.<IteratorResult.<T, R>, any>;
 }
 interface AsyncIterable<T: type> {
-  [Symbol.asyncIterator](): AsyncIterator.<T>;   // declared as async *operator...()
+  [Symbol.asyncIterator](): AsyncIterator.<T>;
 }
 interface AsyncIterableIterator<T: type, R: type = void, N: type = void> extends AsyncIterable.<T>, AsyncIterator.<T, R, N> {}
 ```
@@ -3424,10 +3434,10 @@ interface Iterator<T: type, R: type = void, N: type = void> {
   return?(value?: R): IteratorResult.<T, R>;
   throw?(e?: any): IteratorResult.<T, R>;
 }
-interface Iterable<T: type> {
-  [Symbol.iterator](): Iterator.<T>;   // a class declares this as *operator...()
+interface Iterable<T: type, R: type = void, N: type = void> {
+  [Symbol.iterator](): Iterator.<T, R, N>;
 }
-interface IterableIterator<T: type, R: type = void, N: type = void> extends Iterable.<T>, Iterator.<T, R, N> {
+interface IterableIterator<T: type, R: type = void, N: type = void> extends Iterable.<T, R, N>, Iterator.<T, R, N> {
   [Symbol.iterator](): Iterator.<T, R, N>;
 }
 ```
@@ -3576,7 +3586,7 @@ This syntax is used because like destructuring the grammar cannot differentiate 
 let a = [];
 let o = { a };
 o = { a: [] };
-o = { (a: [].<uint8>) }; // cast a to [].<uint8>
+o = { (a: [].<uint8>): a }; // use the existing a as the input
 o = { (a: [].<uint8>): [] }; // new object with property a set to an empty array of type [].<uint8>
 ```
 
@@ -4193,7 +4203,7 @@ A selected private member access is an early type error when its participating r
 value class A {
   #a: uint8;
   #scale(value: uint8): uint16 {
-    return value * 2;
+    return uint16(value) * 2;
   }
 }
 ```
@@ -4655,18 +4665,13 @@ class A {
   operator^(rhs) {}
   operator~() {}
   operator==(rhs) {}
-  operator!=(rhs) {}
   operator<(rhs) {}
   operator<=(rhs) {}
   operator>(rhs) {}
   operator>=(rhs) {}
-  operator&&(rhs) {}
-  operator||(rhs) {}
   operator!() {}
-  operator++() {} // prefix (++a)
-  operator++(nothing) {} // postfix (a++)
-  operator--() {} // prefix (--a)
-  operator--(nothing) {} // postfix (a--)
+  operator++() {} // supplies the new value for ++a and a++
+  operator--() {} // supplies the new value for --a and a--
   operator-() {}
   operator+() {}
   get operator[]() {}
@@ -4675,10 +4680,15 @@ class A {
 }
 ```
 
+Use `operator==` for loose equality. Inequality derives from it. Short-circuiting logical expressions retain their normal evaluation rules. Prefix and postfix updates use the same declaration and the expression selects the new or old value respectively.
+
 The strict equality operators ```===``` and ```!==``` are not overloadable and always retain their identity semantics. What identity means follows from the type. A reference type's identity is the reference, so two distinct objects are never ```===```. A value type's identity is its value, as it already is for ```uint8``` and ```string```, so two value type class instances are ```===``` exactly when their fields are, compared field by field as the keyed collections section describes.
+
+Loose equality checks for absence before looking up an operator. In `p != null`, `undefined == p` and `p == q` with two nullable variables, if either value is nullish the usual JavaScript loose equality rule decides. Even an `operator==` with a nullable parameter is called only when both values are present.
 
 An impossible strict-equality guard requires evidence about the two captured values. In `saved === new Ticket()` an established ordinary constructor returning its new receiver cannot return the object already read. In `new Ticket() === saved`, the constructor could have assigned `this` to `saved`. A value class can compare equal in either order. The [identity and evaluation order rules](fresh-identity.md) also govern switch labels and surviving WeakMap entries.
 
+<!-- run -->
 ```js
 value class Vector2 { // A value type
   x: float32;
@@ -4689,10 +4699,10 @@ const a: [10].<Vector2>; // Inline, contiguous
 a[0] = a[1]; // Copies the value
 a[0] === a[1]; // true, the fields are equal
 
-const b: [10].<Vector2 | null>; // References
+const b: [10].<Vector2 | null>; // Nullable elements
 b[0] = new Vector2();
 b[1] = new Vector2();
-b[0] === b[1]; // false, two distinct objects
+b[0] === b[1]; // true, both values have the same fields
 ```
 
 An element of a value type array is a value, not a location, so ```===``` on two elements never asks where they live. Use ```==``` to invoke a class's own equality operator when it should mean something looser than exact fields.
@@ -4740,6 +4750,8 @@ a.b; // 5
 #### Static Operator Overloading
 
 Classes can also implement static operator overloading.
+
+For `A += 5`, lookup begins on the class `A` itself. A declared static compound operator receives `A` as `this`, even if a base class supplies the method. Its result is the expression result. The binding still holds the class.
 
 ```js
 class A {
@@ -4812,8 +4824,26 @@ sealed abstract class Node {
   position: uint32;
 }
 class NumberNode extends Node { value: float64; }
-class UnaryNode extends Node { op: TokenType; operand: Node; }
-class BinaryNode extends Node { op: TokenType; left: Node; right: Node; }
+class UnaryNode extends Node {
+  op: string;
+  operand: Node;
+  constructor(op: string, operand: Node) {
+    super();
+    this.op = op;
+    this.operand = operand;
+  }
+}
+class BinaryNode extends Node {
+  op: string;
+  left: Node;
+  right: Node;
+  constructor(op: string, left: Node, right: Node) {
+    super();
+    this.op = op;
+    this.left = left;
+    this.right = right;
+  }
+}
 
 // In another module:
 // class Extra extends Node {} // TypeError: Node is sealed
@@ -5220,30 +5250,11 @@ Every placement argument, including nested bodies, participates in the ordinary 
 
 Placement ```new``` over a resizable buffer records the byte extent of the allocation. While the buffer is smaller than a live allocation's extent, accessing those instances throws TypeError; regrowth covering the extent restores access. Actual buffer detachment is permanent. Nested placed values retain the enclosing extent checks, and growing never invalidates them.
 
-### Guaranteed Inlining
+### Inlining
 
-A function, method, or operator marked ```inline``` is expanded at every call site rather than called. This is the mechanism the value type and operator sections depend on: an operator returning a value type is allocation-free, and a column loop over value type elements is the loop that would have been written by hand, only when the calls actually disappear. Left to the optimizer that is a hope; ```inline``` makes it a checked guarantee.
+A small method or operator may be inlined at a call site. An implementation can use the receiver shape and the selected signature to make that decision. A function remains callable as a value and recursion remains legal. Inlining does not change argument evaluation, reference lifetimes or observable behaviour.
 
-```js
-inline function dot(a: float32x4, b: float32x4): float32 {
-  return (a * b).sum();
-}
-
-value class Vector4 {
-  v: float32x4;
-  inline operator+(rhs: Vector4): Vector4 {
-    return { v: this.v + rhs.v } := Vector4;
-  }
-}
-```
-
-```inline``` is a contextual keyword placed before ```function```, a method name, or ```operator```; the reserved decorator ```@inline``` sets the same property, consistent with ```@packed```.
-
-Two restrictions keep the guarantee decidable. A cycle among ```inline``` functions is a compile-time TypeError, since it cannot be fully expanded, so a recursion that terminates only at run time is not ```inline```. And the value of an ```inline``` function cannot be taken - storing it, passing it as a callback, or reading it as a property is a TypeError - because an indirect call has no single site to expand into. An ```inline``` function is therefore called directly and only directly, which is exactly what operators, accessors, and small numeric kernels are.
-
-That last restriction is why the ```ref``` callback idioms above, which pass a callback by value, cannot mark that callback ```inline```; they rely on the engine inlining a monomorphic call as it does today. The guaranteed-fast path is direct iteration over the columns calling ```inline``` operators, which is what the [entity component system](examples/ecs.md) example does where the arithmetic is dense. Operators are resolved from their operand types and so are direct calls, which means ```a + b * c``` over value types inlines fully when those operators are ```inline```.
-
-This is the design C++, Rust, and Swift take with ```#[inline(always)]``` and ```@inline(__always)```, made a guarantee rather than a hint by forbidding the escape that forces those to stay hints. The [operator overloading](operatoroverloading.md) extension's matrix pipeline is the worked example.
+The separate rule for constructing a value directly in its destination applies even if a call survives optimization.
 
 ### Control Structures
 
@@ -5270,6 +5281,8 @@ The normal Object results of `match all`, `do *` and `async do *` are also alway
 The SIMD types have no implicit cast to ```boolean```, so using one in a boolean context is a TypeError reporting that no implicit cast is available. Comparing SIMD vectors produces a mask, which is what the program almost certainly wanted.
 
 #### Narrowing through control flow
+
+For `e: Error | string | undefined`, the test `typeof e === 'string'` leaves just `string` on success. A function can have the properties of a structural object, so that object can have either the `'object'` or the `'function'` tag. Neither possibility keeps it on the string branch. A tag test groups `number` and `uint16` together. Use `x is uint16` to distinguish them.
 
 The errors this section describes for tests the types already settle apply in [checked code](#checked-code); code using none of the proposal's syntax keeps its behaviour.
 
@@ -5632,9 +5645,18 @@ This is the checkable part of what other languages express with an uninhabited t
 
 #### Exhaustiveness and its Limits
 
-Exhaustiveness is checked in exactly two places: a ```switch``` over an enum, and a ```switch``` over a sealed class. Both have a closed set of cases known from a declaration.
+An enum or sealed hierarchy requires case coverage. For a Boolean or a finite union of literals, coverage can also prove that a function returns on every path. A statement may still handle just some values. A literal union permits a defensive `default`. A reachable `break` can leave the switch even when every value has a label.
 
-It is deliberately not extended to a union of literal types. Literal types exist (see the literal types section) and ```'read' | 'write'``` is a type, but making a union of them a *switchable* closed set would introduce a second, structural way to spell what enums and sealed classes already spell — and exhaustiveness specifically is what stays reserved to those two. A closed set of strings meant for an exhaustive ```switch``` is an ```enum``` over ```string```, which gets the check:
+```js
+function permission(mode: 'read' | 'write'): uint8 {
+  switch (mode) {
+    case 'read': return 1;
+    case 'write': return 2;
+  }
+}
+```
+
+For example, an enum requires all its labels or a `default`. Omit a label from the string example above and the missing path matters only where a result is required.
 
 ```js
 enum Mode: string { Read = 'read', Write = 'write' };
@@ -5708,7 +5730,7 @@ interface ProxyHandler<T: type> {
 interface ICounter {
   count: uint32;
 }
-const counter: ICounter = new Proxy.<ICounter>({}, {
+const counter: ICounter = new Proxy.<ICounter>({ count: uint32(0) }, {
   get(target, key) {
     return 0;
   }

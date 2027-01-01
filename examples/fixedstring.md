@@ -86,7 +86,15 @@ Number(FixedString.<8>.capacity); // 8
 <!-- run: throws -->
 ```js
 new FixedString.<2>('Ada');      // TypeError: "3" bytes of UTF-8 do not fit in "2"
+```
+
+<!-- run: throws -->
+```js
 new FixedString.<4>('caféé');    // TypeError: "7" bytes of UTF-8 do not fit in "4"
+```
+
+<!-- run: throws -->
+```js
 new FixedString.<8>('\uD800');   // TypeError: unpaired surrogate, no UTF-8 encoding
 ```
 

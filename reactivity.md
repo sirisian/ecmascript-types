@@ -546,7 +546,7 @@ The default limits are 256 unread groups and 8 MiB of encoded data including an 
 
 ### Replay format
 
-These are descriptive types for consumers. A record and its nested containers are frozen. Use the actual stored scalar for comparison, including the full width of a `uint64`, signed zero and present `undefined`. Field names ending in Version are local node versions. A revision orders sealed groups in a single epoch.
+The following TypeScript declarations describe the replay format for consumers. A record and its nested containers are frozen. Use the actual stored scalar for comparison, including the full width of a `uint64`, signed zero and present `undefined`. Field names ending in Version are local node versions. A revision orders sealed groups in a single epoch.
 
 ```ts
 type Absent = { present: false }

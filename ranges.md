@@ -240,6 +240,7 @@ class RangeFull<T: type extends Ordered.<T>> implements RangeBounds.<T> {}
 
 <!-- run -->
 ```js
+enum Bound: uint8 { Closed, Open }; // Range.Bound
 enum Interval: uint8 { Closed, ClosedOpen, OpenClosed, Open }; // Exposed as Range.Interval
 
 // And the aliases, so no annotation is forced through the three-argument spelling:
@@ -456,7 +457,7 @@ class Array<T: type> {
 array[2..<5]; // Elements 2, 3, 4 as a view
 array[2..=5]; // Elements 2 through 5
 array[2..]; // The tail
-array[..3]; // The head
+array[..<3]; // Elements 0, 1 and 2
 array[..]; // The whole thing
 ```
 

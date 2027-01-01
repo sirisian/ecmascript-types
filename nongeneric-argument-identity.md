@@ -12,10 +12,13 @@ const first = make(), second = make();
 const holder = { p: first("x") };
 function replace(raw: any) { raw.p = second("y"); }
 replace(holder);
-const p = holder.p; // TypeError: the retained view belongs to first's C
+const p = holder.p; // Accepted for this inferred result.
 ```
 
-The ordinary backing write remains possible. The receiving view retains its independently established type. The same replacement through `first` is admitted. Autocomplete can retain the declared members of `P` without treating all evaluations of `C` as one argument.
+The [escaped local class result rule](escaped-local-class-results.md) governs this example. Another call to `make` evaluates the class again. The inferred result names the same declaration with the same type arguments, so the final read succeeds. A different declaration, different application arguments or an explicit contract tied to one evaluated class can still distinguish the values.
+
+The discussion below records the earlier identity analysis. Apply its per-evaluation checks only to contracts that retain such an identity.
+
 
 ## Requirements and alternatives
 

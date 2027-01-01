@@ -90,7 +90,7 @@ export class Reader {
 		return s;
 	}
 	raw(count: uint32): [].<uint8> {
-		const view = this.#bytes[this.#pos .. this.#pos + count]; // Range index: a view, not a copy
+		const view = this.#bytes[this.#pos ..< this.#pos + count]; // Range index: a view, not a copy
 		this.#pos += count;
 		return view;
 	}

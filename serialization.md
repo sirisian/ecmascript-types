@@ -172,15 +172,15 @@ import config: ServerConfig from './config.json' with { type: 'json' };
 
 ## JSON.stringify
 
-`JSON.stringify` learns the new types on the output side. The numeric value types emit plain number tokens, with `int64`, `uint64`, `decimal128`, and `bigint` emitting their full digits - valid JSON, though a note of caution: consumers parsing with an untyped double-based parser will round them, so string-encoding via a decorator remains the interop-safe choice for foreign endpoints. `bigint` serializing to digits is a behavior change from today's TypeError, in the same spirit as the `BigInt` change in the type propagation section. Enum values stringify as their underlying value. Typed class instances stringify their fields in declaration order, which is well-defined because the layout is; `toJSON` is respected as always, and that remains the hook for custom formats.
+`JSON.stringify` emits sized integers and finite decimals as exact JSON number tokens after the usual `toJSON` and replacer steps. This includes every digit of an `int64` or `uint64` and the fractional trailing zeroes of a decimal. Non-finite values produce `null`. Reading a large number token back with ordinary `JSON.parse` can still round it. Use a typed integer target to recover a wide integer exactly.
 
 ```js
 const id: uint64 = 18446744073709551615;
 JSON.stringify({ (id: uint64): id }); // '{"id":18446744073709551615}'
-JSON.stringify(10n); // '10', previously a TypeError
+JSON.stringify(decimal128.parse('19.90')); // '19.90'
 ```
 
-Types with no natural JSON form, like `rational`, `complex`, and the SIMD types, are a TypeError to stringify without a `toJSON`, rather than silently choosing an encoding.
+A rational, complex number or vector needs an explicit representation supplied by a replacer or an applicable `toJSON` method. Otherwise serialization throws a TypeError. Ordinary BigInt keeps its ECMAScript rules, so `JSON.stringify(10n)` also throws by default.
 
 ## Composites
 

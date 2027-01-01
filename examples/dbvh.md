@@ -5,7 +5,7 @@ A broadphase collision structure of the Box2D lineage: a binary tree of fattened
 Features exercised, and why they matter here:
 
 - An index-based node pool in one contiguous ```[].<Node>```: value type nodes, ```uint32``` children, and a free list threaded through a reused field - the data-oriented spelling of a tree, with no per-node object header and no pointer chasing across the heap.
-- ```inline``` AABB operations returning by value. Guaranteed construction-in-place means ```AABB.merge(a, b)``` is written like math and compiles into the destination slot, so the tree stays allocation-free with no scratch boxes and no output-parameter functions.
+- AABB operations return values. Construction in the destination avoids a temporary copy.
 - The reference liveness rule from the value type references section, which forbids holding a ```ref``` into the pool across an allocation that could move it - the same discipline Rust's borrow checker imposes on a ```Vec```, arrived at here from array semantics alone.
 - ```[].<T>.withCapacity``` and ```reserve``` for steady-state zero allocation: the moved buffer, the hit list, and the pool itself reach their working size once and never touch the allocator again.
 - A fixed ```[4096].<SAHEntry>``` traversal stack of value type entries, so the surface-area-heuristic search pushes and pops without allocating an object per step in its hottest loop.
@@ -13,7 +13,7 @@ Features exercised, and why they matter here:
 
 ## AABB
 
-The box comes first. Four ```float32``` fields make it a sixteen-byte value type; every operation on it is ```inline```, so the arithmetic lands in registers at the call site and the functions below cost what the expressions inside them cost.
+Each bounding box stores four `float32` coordinates in sixteen bytes. The methods below are small enough for an engine to consider inlining.
 
 ```js
 // dbvh.js
@@ -23,30 +23,30 @@ export value class AABB {
 	maxX: float32;
 	maxY: float32;
 
-	inline overlaps(b: AABB): boolean {
+	overlaps(b: AABB): boolean {
 		return this.minX <= b.maxX && this.maxX >= b.minX && this.minY <= b.maxY && this.maxY >= b.minY;
 	}
-	inline contains(inner: AABB): boolean {
+	contains(inner: AABB): boolean {
 		return this.minX <= inner.minX && this.maxX >= inner.maxX && this.minY <= inner.minY && this.maxY >= inner.maxY;
 	}
-	inline perimeter(): float32 {
+	perimeter(): float32 {
 		return 2 * ((this.maxX - this.minX) + (this.maxY - this.minY));
 	}
-	static inline merge(a: AABB, b: AABB): AABB {
+	static merge(a: AABB, b: AABB): AABB {
 		return {
 			minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY),
 			maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY)
 		} := AABB;
 	}
 	// The insertion cost metric: the perimeter the merged box would have, without building it.
-	static inline mergedPerimeter(a: AABB, b: AABB): float32 {
+	static mergedPerimeter(a: AABB, b: AABB): float32 {
 		return 2 * ((Math.max(a.maxX, b.maxX) - Math.min(a.minX, b.minX))
 			+ (Math.max(a.maxY, b.maxY) - Math.min(a.minY, b.minY)));
 	}
 }
 ```
 
-Returning ```{ minX: ... }``` from a function would ordinarily allocate an object per call, which is why hand-tuned broadphase threads output parameters through ```mergeInto(out, a, b)``` helpers instead. Here ```AABB.merge``` returns a value type, and the typed assignment rule guarantees the ```:=``` literal is constructed directly in the destination - a node's ```aabb``` field, a local, the caller's slot - with no temporary and, being ```inline```, no call. The natural spelling is the fast spelling, which is the difference between a language where allocation avoidance is a style and one where it is the default.
+`AABB.merge` constructs its result in the destination. An engine can also inline the arithmetic when it knows the callee.
 
 ## The Node Pool
 
@@ -68,7 +68,7 @@ value class Node {
 const nodes: [].<Node> = [].<Node>.withCapacity(16384);
 let freeHead: uint32 = NULL_NODE;
 
-inline function isLeaf(i: uint32): boolean {
+function isLeaf(i: uint32): boolean {
 	return nodes[i].left == NULL_NODE;
 }
 
@@ -376,7 +376,7 @@ partial class DBVH {
 }
 ```
 
-The callbacks are the one part of a query the ```inline``` guarantee cannot reach: an ```inline``` function's value cannot be taken, so a callback parameter is by definition not one, and whether ```cb``` disappears is the engine's monomorphic-call bet. The projectile system below sidesteps the question by writing hits into a preallocated buffer instead of calling out per hit.
+The callback is passed as a value. An engine can specialize a query with one stable callback while retaining the ordinary call path for other receivers.
 
 ## The World
 
@@ -449,21 +449,21 @@ class Grid {
 		}
 	}
 
-	inline cell(cx: uint32, cy: uint32): Cell {
+	cell(cx: uint32, cy: uint32): Cell {
 		return this.cells[cx * this.rows + cy];
 	}
-	inline clampX(x: float32): uint32 {
+	clampX(x: float32): uint32 {
 		const c = uint32(Math.max(0, Math.trunc(x / this.cellSize))); // Clamp below zero before the unsigned cast
 		return Math.min(this.cols - 1, c);
 	}
-	inline clampY(y: float32): uint32 {
+	clampY(y: float32): uint32 {
 		const c = uint32(Math.max(0, Math.trunc(y / this.cellSize)));
 		return Math.min(this.rows - 1, c);
 	}
 }
 ```
 
-The grid is flat with an ```inline``` accessor rather than an array of arrays, since two multiplies beat a pointer hop and the proposal leaves true multidimensional indexing to user-defined index operators. The two trees per cell split by mobility: static entities in an SAH tree that is expensive to build and cheap to query, movers in a greedy tree with fattened leaves that absorb motion.
+The grid is flat with an accessor rather than an array of arrays, since two multiplies beat a pointer hop and the proposal leaves true multidimensional indexing to user-defined index operators. The two trees per cell split by mobility: static entities in an SAH tree that is expensive to build and cheap to query, movers in a greedy tree with fattened leaves that absorb motion.
 
 Fattening and layer assignment are ordinary value-returning helpers, the AABB constructors building their result in place rather than through an output parameter:
 
@@ -472,11 +472,11 @@ Fattening and layer assignment are ordinary value-returning helpers, the AABB co
 const JITTER_PADDING: float32 = 5;
 const LOOK_AHEAD_FRAMES: float32 = 3;
 
-inline function tightAABB(e: Entity): AABB {
+function tightAABB(e: Entity): AABB {
 	return { minX: e.x - e.hw, minY: e.y - e.hh, maxX: e.x + e.hw, maxY: e.y + e.hh } := AABB;
 }
 
-inline function expandedAABB(e: Entity): AABB {
+function expandedAABB(e: Entity): AABB {
 	let box = { minX: e.x - e.hw - JITTER_PADDING, minY: e.y - e.hh - JITTER_PADDING,
 		maxX: e.x + e.hw + JITTER_PADDING, maxY: e.y + e.hh + JITTER_PADDING } := AABB;
 	const px = e.vx * LOOK_AHEAD_FRAMES;
@@ -486,7 +486,7 @@ inline function expandedAABB(e: Entity): AABB {
 	return box;
 }
 
-inline function maxHalf(e: Entity): float32 {
+function maxHalf(e: Entity): float32 {
 	let mh = Math.max(e.hw, e.hh);
 	if (!e.isStatic) {
 		mh += JITTER_PADDING + Math.max(Math.abs(e.vx), Math.abs(e.vy)) * LOOK_AHEAD_FRAMES;
@@ -613,7 +613,7 @@ Pair identity is a ```uint64``` built from the two entity ids, smaller id in the
 
 ```js
 // world.js
-inline function pairKey(a: Entity, b: Entity): uint64 {
+function pairKey(a: Entity, b: Entity): uint64 {
 	const lo = Math.min(a.id, b.id);
 	const hi = Math.max(a.id, b.id);
 	return (uint64(lo) << 32) | uint64(hi);
@@ -905,7 +905,7 @@ This example was chosen to stress the proposal from the data-structure side rath
 - **Index pools trade nullability away, and the type system offers nothing back.** A reference representation with ```Node | null``` links makes an absent child unrepresentable-by-accident; the ```uint32``` plus ```NULL_NODE``` chosen here for contiguity makes it a convention the compiler cannot check, and worse, a node index and an entity id are the same type, so passing one where the other is expected typechecks and corrupts. Rust's answer is a zero-cost newtype index per pool; here ```type NodeIndex = uint32``` is a structural alias with no distinction, and the nominal alternative - a one-field class with cast operators - costs more ceremony than the bug it prevents. A lightweight nominal alias, opted into distinctness, is the missing feature this example wants most.
 - **The reference liveness rule reproduced the borrow checker's discipline, friction included.** Holding a ```ref``` into ```nodes``` across ```allocNode``` is a compile-time TypeError because ```push``` can move the storage - which is exactly the dangling-interior-pointer bug a reference representation is structurally immune to, its nodes never moving, and an index-based C++ port would have silently. The cost is the shape of ```#makeParent``` and ```#refit```: repeated ```nodes[i].field``` accesses where a held reference would read better, each one a fresh bounds-checked index. The queries, which never allocate, hold references across whole traversals with no ceremony. The rule drew the line in the right place; the code that restructures pays, the code that reads does not.
 - **A pooled slot's two states share one field, invisibly.** A live node's ```parent``` and a free node's next-in-free-list occupy the same ```uint32```, as in Box2D's union. Both states type identically, so the overloading is carried by a comment. A tagged representation would cost bytes per node for a distinction only the allocator cares about; this is a place where the honest answer is that the type system neither helps nor hinders, and C and Rust (via ```union```/```MaybeUninit```) are in the same position unless they spend the tag.
-- **Callback-based queries sit outside the ```inline``` guarantee by design.** An ```inline``` function's value cannot be taken, so ```queryPairs```'s callback is inherently an indirect call, and whether it vanishes is the engine's monomorphization bet. The two escapes both appear here: the projectile system writes into a preallocated hit buffer instead of calling out, and the pair callback does so little (a ```Map``` probe) that the call cost is noise. A future direction the proposal could take is a callback-taking function that is itself ```inline```, specializing per call site the way Rust monomorphizes a closure-generic function; nothing in the current semantics forbids an engine doing so, but nothing guarantees it either.
-- **Guaranteed elision plus ```inline``` removes the whole allocation-avoidance layer a hand-tuned broadphase carries.** Scratch boxes, ```*Into(out, ...)``` output-parameter functions, and the object a naive surface-area-heuristic search allocates per push become value returns and a fixed ```[4096].<SAHEntry>``` stack. Nothing is traded for it - the value-returning spellings are shorter than the output-parameter ones. Together with ```withCapacity``` on the moved buffer and hit list, a steady-state frame performs zero allocations, which an object-per-push search cannot reach.
+- **Callback cost depends on the call site.** Measure the hot query with the callback mix used by the application.
+- **Constructing a result in place** avoids a temporary box without requiring a separate output parameter.
 - **The ```uint64``` pair key is exact where a float key is probabilistic.** ```(uint64(lo) << 32) | uint64(hi)``` covers the full id range; the ```a.id * 1000000 + b.id``` idiom collides once ids pass a million and loses integer precision past 2^53. A typed map hashing an eight-byte value key also skips the number boxing a plain ```Map``` performs per probe. This is the quiet class of win - not a redesign, just arithmetic that means what it says.
 - **```float32``` throughout halves broadphase bandwidth, with one deliberate exception.** Boxes, velocities, and slab-test math are ```float32```; node ```height``` is ```int32``` specifically so the balance subtraction is signed - declared ```uint16``` it would typecheck and wrap, which is the kind of latent bug the strict-conversion rules surface only if the author picks the right type to begin with. Layer thresholds compare in the same precision the boxes carry, so promotion hysteresis cannot flap from a mixed-precision comparison.

@@ -12,10 +12,13 @@ const first = make(), second = make();
 const holder = { p: first("x") };
 function replace(raw: any) { raw.p = second("y"); }
 replace(holder);
-const p = holder.p; // TypeError: this view retains first's class argument
+const p = holder.p; // Accepted for this inferred result.
 ```
 
-The backing write succeeds through its ordinary dynamic path. The receiving view has an independently established target. Calling `first` again supplies a compatible replacement. Named class expressions, parentheses and stable immutable aliases preserve the same distinction. Completion and reflection retain the declared members rather than silently weakening the target to `any`.
+The [escaped local class result rule](escaped-local-class-results.md) governs this example. Another call to `make` evaluates the class again. The inferred result names the same declaration with the same type arguments, so the final read succeeds. A different declaration, different application arguments or an explicit contract tied to one evaluated class can still distinguish the values.
+
+The discussion below records the earlier identity analysis. Apply its per-evaluation checks only to contracts that retain such an identity.
+
 
 ## Requirements and alternatives
 

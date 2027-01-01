@@ -14,8 +14,12 @@ const second = make();
 const holder = { f: first.<uint8> };
 function replace(value: any) { value.f = second.<uint8>; }
 replace(holder);
-const wrong = holder.f; // TypeError: the independently inferred result belongs to first's P
+const current = holder.f; // Both results use the same local declaration and uint8.
 ```
+
+The [escaped local class result rule](escaped-local-class-results.md) governs this example. Another call to `make` evaluates the class again. The inferred result names the same declaration with the same type arguments, so the final read succeeds. A different declaration, different application arguments or an explicit contract tied to one evaluated class can still distinguish the values.
+
+The discussion below records the earlier identity analysis. Apply its per-evaluation checks only to contracts that retain such an identity.
 
 The alias creates no new class identity. Another execution of `make` does. Publishing `f` must retain the result contract even when the contribution query precedes the ordinary walk of the class expression or alias declaration. Computing that contract executes neither initializer nor constructor. Runtime initialization and temporal-dead-zone failures keep their ordinary order.
 

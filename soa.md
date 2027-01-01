@@ -16,7 +16,7 @@ value class Transform {
 }
 
 const a: [1000].<Transform>; // x y rotation x y rotation ...
-const b: SoA.<Transform, 1000>; // xxx... yyy... rrr...
+const b = new SoA.<Transform, 1000>(); // xxx... yyy... rrr...
 
 b[10].x; // Reads the x column at index 10
 const ref t = b[10];
@@ -84,7 +84,7 @@ value class Projectile {
 	speed: float32;
 }
 
-const p: SoA.<Projectile, 4>;
+const p = new SoA.<Projectile, 4>();
 // origin:    x y x y x y x y
 // direction: x y x y x y x y
 // speed:     s s s s
@@ -103,7 +103,7 @@ Alignment of the ALLOCATION is a separate question and the engine's own: where a
 Every operation that reads or writes an element behaves as it does on ```[].<T>```.
 
 ```js
-const particles: SoA.<Particle, 1024>;
+const particles = new SoA.<Particle, 1024>();
 
 particles[0]; // Gathers a Particle value from the columns
 particles[0] = spawned; // Scatters the fields into the columns
@@ -137,7 +137,7 @@ value class Vertex {
 	uv: vec2;
 	color: uint32;
 }
-const mesh: SoA.<Vertex, 65536>;
+const mesh = new SoA.<Vertex, 65536>();
 
 mesh.fields.position; // [65536].<vec3>
 mesh.fields.color; // [65536].<uint32>
