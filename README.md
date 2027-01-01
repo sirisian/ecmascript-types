@@ -2,7 +2,7 @@
 
 Current status of this proposal is -1. It's in a theoretical state at the moment to better understand how types could function in Javascript and the long-term future benefits or complications they could cause to future proposals.
 
-Run `node scripts/check-examples.mjs` from this checkout to check the marked examples with a built sibling `engine262-proposal-runtime-types` checkout. You can pass the path to `lib/engine262.mjs` as the first argument. Each example runs in a fresh realm with its declared setup. The script checks normal completion or an expected runtime TypeError. Use an explicit assertion inside a block to check its result.
+Run `node scripts/check-examples.mjs` from this checkout to check the marked examples with a built sibling `engine262-proposal-runtime-types` checkout. You can pass the path to `lib/engine262.mjs` as the first argument. Each example runs in a fresh realm with its declared setup. The script checks normal completion, an early `StaticTypeError` with `<!-- run: static -->`, or a runtime `TypeError` with `<!-- run: throws -->`. Use an explicit assertion inside a block to check its result.
 
 ## Rationale
 
@@ -1861,6 +1861,17 @@ A contextually typed function expression, arrow or object method checks each ord
 
 ### Typed Arrow Functions
 
+A checked direct call can use a result established by an ordinary immutable closure. `const make = () => new Dog()` and `const make = function () { return new Dog(); }` can both reveal `Dog`. This leaves the function's identity, argument count and unannotated parameters alone. A plain numeric literal by itself establishes no result contract. A mutable or explicitly erased binding gives no such guarantee.
+
+<!-- run: static -->
+```js
+class Dog { age: uint8 = 1; }
+const make = () => new Dog();
+const label: string = make();
+```
+
+If a later Script can replace the class, a call made now may still diagnose an incompatible destination when the construction is known to preserve its instance. That observation cannot establish the result for future invocations or remove the receiving check.
+
 Optional calls apply the same receiver-presence rule as ordinary calls on the path that actually calls. After `const f = c.m`, `f?.()` has no receiver, while `c.m?.()` and `(c.m)?.()` preserve it. A nullish skipped call performs no receiver check. A receiver-free function signature remains callable; every class method retains its self receiver contract even if its body does not read `this`.
 
 Completion analysis follows normal flow, returns, throws, and the targets of breaks and continues. An empty final switch clause reaches the implicit return; a grouped empty clause can instead fall through to a returning clause. A later unreachable return does not make a function total, and `finally` can replace an earlier completion. The resulting implicit `undefined` is checked against a written effective return type and included in inference where applicable.
@@ -2998,7 +3009,35 @@ function open(mode: 'w'): string { return 'writing'; }
 open('w'); // 'writing'
 ```
 
-An implementation and its abstract declaration can name the same required input types. A positional array or object literal then receives that common context.
+A parameter for a particular value can coexist with a parameter for its base type. When both match exactly, the singleton is more specific. This also holds after erasure once the value is known. An exact match still requires the same domain. Conflicting preferences at different positions do not break a tie.
+
+<!-- run -->
+```js
+function describe(mode: 'r'): string { return 'reading'; }
+function describe(mode: string): string { return 'other'; }
+const mode: any = 'r';
+if (describe(mode) !== 'reading' || describe('x') !== 'other') throw Error();
+```
+
+An overload can supply the type of an argument written directly in a call. Check the whole literal at each possible parameter type, keeping the results of those checks separate. An existing exact match wins over a literal that needs a context. A fitting literal wins over `any`. Changing the order of the declarations changes neither result.
+
+<!-- run -->
+```js
+function send(data: [].<uint8>): string { return 'bytes'; }
+function send(data: string): string { return 'text'; }
+if (send([1, 2, 3]) !== 'bytes') throw Error();
+```
+
+For two array parameters `[].<uint8>` and `[].<uint16>`, `[300]` fits only the second. Both `[1]` and `[]` leave the call ambiguous. Write `[1] := [].<uint8>` to choose. The ranking for a single numeric argument doesn't choose the storage width of an entire array. Reading a saved array still gives its own type.
+
+<!-- run: static -->
+```js
+function put(values: [].<uint8>): void {}
+function put(values: [].<uint16>): void {}
+put([1]);
+```
+
+This also works for tuples, data properties of fresh objects, ordinary function and arrow expressions, and direct constructions of the intrinsic keyed collections. A union with one non-nullish member gives that member as the context. For example, `[].<uint8> | null` gives `[1]` the same context as `[].<uint8>`. A method and a constructor follow the same rule as a function. An implementation and its abstract declaration can agree on a single positional context. The caller evaluates each argument once. Dispatch keeps the selected context for this occurrence and the parameter still checks the value. A call to unrelated code can make the identity of `Map` uncertain. For a fixed argument position with one agreed `Map` destination, check the constructor when it is evaluated. Only the actual intrinsic receives that context. A replacement that returns an existing map cannot change its type this way. An accessor, a spread of unknown length or an erased input cannot supply missing evidence. A `ref` argument must still name a live location of the required type.
 
 When an [argument has type `any`](erased-overload-arguments.md), check the names, argument count, other inputs, reference requirements and declared result context that are already known. If an unknown argument still matters, select the overload when the values are available. In `pick(k)` with String and Boolean overloads and `k: any`, a String selects the String overload. An extra argument in `pick(k, 1)` can still be a type error before evaluation. [Copying a value of type `any`](gradual-overload-inputs.md) into `const x = k` keeps this check and the possible results of a stable group.
 

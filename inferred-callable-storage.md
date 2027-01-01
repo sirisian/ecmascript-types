@@ -41,10 +41,8 @@ Compare one source, left-first and right-first cycles. Inspect the stored signat
 
 With the reviewed engine a 48-module inferred forwarding chain required 49 import-aware source checks, the same total as its written-parameter control on both engines. A shared producer with 24 consumers required 25. Entry order changed the 48-module recursive ring's count from 98 to 145. Both orders diagnosed the same dormant return error. The pulled engine stopped the inferred graphs during parsing. These counters measure checker entries and exclude work within a check, including nominal resolution and runtime admission. Dense graphs and wall-clock cost deserve separate measurements before setting performance targets.
 
-## Remaining question about immutable aliases
+## Immutable aliases and direct calls
 
-`function original(x){return x;} const f := original;` succeeds. So does `const original := x => x; const f := original;`. On both the pulled and patched engines, `const original = x => x; const f := original;` fails with `rt-declaration-inference`. An independently anchored body gives the same result. The five follow-up graphs distinguish this case from an explicitly erased, replaceable source.
+The initializer in `const original = x => x; const f := original;` supplies a callable for `f`. Both names refer to the same function. The [rules for immutable aliases](immutable-callable-aliases.md) cover selection between functions, recursive imports and publication after successful initialization.
 
-The next review should compare requiring an explicit storage type at the first binding with recovering a provably immutable callable at the later `:=` request. Check a reassignment, an explicit `any`, shadowing, a namespace re-export, actual early alias reads and a private numeric result. An alias rule would need to justify its stable source without silently turning ordinary unannotated bindings into public declarations.
-
-The subsequent [review of immutable callable aliases](immutable-callable-aliases.md) resolves this question, including selection between functions, recursive imports, and publication after successful initialization.
+A checked call can use an independently established result even without a second binding. For example, `const make = () => new Dog();` can reveal `Dog` at a direct call. The call still accepts ordinary JavaScript arguments. An explicit `any` or a replaceable source gives no such guarantee. A result proved only for a particular invocation does not become a contract for later calls.

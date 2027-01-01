@@ -201,6 +201,19 @@ const groups = Object.groupBy([1, 2, 3, 4], (n: uint32) => n % 2 == 0 ? 'even' :
 
 ## Keyed Collections
 
+An intrinsic collection can give a fresh call or construction in an array initializer a result type. Each element of a Set receives its element position. In a Map entry the key and the value receive independent positions. Earlier references keep their types. An explicit application wins, and ordinary iteration, replacement of duplicate entries and checks of the surviving contents still apply.
+
+<!-- run -->
+```js
+class Box<T: type> {
+  value: T;
+  constructor(value: T) { this.value = value; }
+}
+const m = new Map.<Box.<uint8>, Box.<uint16>>([[new Box(1), new Box(2)]]);
+const pair = [...m][0];
+if (!(pair[0] is Box.<uint8>) || !(pair[1] is Box.<uint16>)) throw Error();
+```
+
 The keyed collections take type arguments and every member follows from them. Earlier drafts of this document typed only the set-algebra methods below, which left ```Map.<K, V>``` used in a dozen places across these documents and defined in none of them, and left ```size``` as the one count in the language with no type.
 
 ```js

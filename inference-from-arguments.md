@@ -55,6 +55,16 @@ Each other alternative of the argument goes to the one that it fits. So a `Resul
 
 ## What does a literal supply?
 
+The bound `object` leaves the properties of a fresh argument available to inference. In this call the editor can offer `"name"` as the key. The empty list of required properties on the bound would yield `never` if substituted for the argument. A constraint that actually requires properties still checks them.
+
+<!-- run -->
+```js
+function prop<T: type extends object, K: type extends keyof T>(o: T, k: K): T[K] {
+  return o[k];
+}
+if (prop({ name: 'Ann' }, 'name') !== 'Ann') throw Error();
+```
+
 ```js
 interface Item<T: type> { value: T; tags: [].<T>; }
 function valueOf<T: type>(item: Item.<T>): T { return item.value; }
@@ -284,6 +294,19 @@ function run(bytes: [].<uint8>): void {
 Where nothing says what the function gets, as in `compose(boxed, boxed)`, that is `any` like for any other parameter.
 
 ## What if the position of a call wants another type than its arguments give?
+
+A declared result `Box.<T>` has the same family as the only present alternative of `Box.<uint8> | null`. This lets the position suggest `uint8` for `T`. Neither `null` nor `undefined` constructs a box. A direct `T` can itself include those values and keeps the full destination. Two specializations of the same family leave the choice open for both calls and constructions. Write the type argument to choose one.
+
+<!-- run -->
+```js
+class Box<T: type> {
+  value: T;
+  constructor(value: T) { this.value = value; }
+}
+function box<T: type>(v: T): Box.<T> { return new Box.<T>(v); }
+const found: Box.<uint8> | null = box(1);
+if (String(found is Box.<uint8>) !== "true") throw Error();
+```
 
 `const n: string | null = first(names)` wants a `string | null`, and `names` is a `[].<string>`.
 
