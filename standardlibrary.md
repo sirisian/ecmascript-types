@@ -315,14 +315,50 @@ class Promise<R: type, E: type> {
 		reject: (reason: E) => void
 	};
 	static try<R: type, E: type>(callback: (...args: [].<any>) => R | Promise.<R, E>, ...args: [].<any>): Promise.<R, E> { /* … */ return undefined; }
-	static all<R: type, E: type>(promises: Iterable.<Promise.<R, E>>): Promise.<[].<R>, E> { /* … */ return undefined; }
-	static allSettled<R: type, E: type>(promises: Iterable.<Promise.<R, E>>): Promise.<[].<PromiseSettledResult.<R, E>>, undefined> { /* … */ return undefined; }
-	static any<R: type, E: type>(promises: Iterable.<Promise.<R, E>>): Promise.<R, AggregateError> { /* … */ return undefined; }
-	static race<R: type, E: type>(promises: Iterable.<Promise.<R, E>>): Promise.<R, E> { /* … */ return undefined; }
+	static all<R: type, E: type = any>(items: Iterable.<R | Promise.<R, E>>): Promise.<[].<R>, E> { /* … */ return undefined; }
+	static allSettled<R: type, E: type = any>(items: Iterable.<R | Promise.<R, E>>): Promise.<[].<PromiseSettledResult.<R, E>>, undefined> { /* … */ return undefined; }
+	static any<R: type, E: type = any>(items: Iterable.<R | Promise.<R, E>>): Promise.<R, AggregateError> { /* … */ return undefined; }
+	static race<R: type, E: type = any>(items: Iterable.<R | Promise.<R, E>>): Promise.<R, E> { /* … */ return undefined; }
 }
 ```
 
-Over a tuple of differently typed promises the combinators return tuples instead: ```Promise.all``` of ```[Promise.<uint8, Error>, Promise.<string, Error>]``` resolves to ```[uint8, string]```, matching the combinator inference note in the main proposal's typed promises section.
+Each element can be a plain value or a promise. Think of awaiting the elements individually to find their types. The combinators still use ECMAScript's iteration and scheduling. A plain value contributes its type and `never` for rejection. A known promise contributes its fulfillment type and its rejection type, including through `Promise.resolve`. A structural thenable with an unknown outcome stays gradual. The checker never reads its `then` property.
+
+<!-- run -->
+```js
+function one(): Promise.<uint8, string> { return Promise.resolve(1); }
+const bytes: Promise.<[].<uint8>, string> = Promise.all([one(), 2]);
+const first: Promise.<uint8, string> = Promise.race([one(), 2]);
+const success: Promise.<uint8, AggregateError> = Promise.any([one(), 2]);
+```
+
+The destination supplies the type of a fresh literal, including one in a fresh spread. Here `2` can be a byte. A stored `[].<number>` keeps its declared element type. A direct explicit call such as `Promise.all.<uint8>(items)` specifies the collection element's fulfillment type. An optional second type argument specifies the input rejection type. The example below fails because the literal is outside the byte range.
+
+<!-- run: static -->
+```js
+Promise.all.<uint8, string>([Promise.resolve(1), 300]);
+```
+
+| Method | Fulfillment | Rejection from the inputs |
+|---|---|---|
+| `all` | All values in input order | First rejection, with the union of possible reasons |
+| `race` | The first result if it fulfills | First result if it rejects, with the union of possible reasons |
+| `any` | First fulfillment | `AggregateError` when every input rejects |
+| `allSettled` | One record per input, in order | `undefined` in the signature because input rejections become records |
+
+An inferred tuple preserves each position for `all` and `allSettled`. The single winners of `race` and `any` use the union of the possible fulfillment types. The first position below cannot supply a rejection reason. Only the second position can supply a boolean reason.
+
+<!-- run -->
+```js
+const pair: [uint8, Promise.<string, boolean>] = [1, Promise.resolve("ready")];
+const both: Promise.<[uint8, string], boolean> = Promise.all(pair);
+const outcomes: Promise.<[
+  PromiseSettledResult.<uint8, never>,
+  PromiseSettledResult.<string, boolean>
+], undefined> = Promise.allSettled(pair);
+```
+
+The intrinsic combinator checks a contextual or explicit fulfillment contract on the final value, after assimilation and before observers see it. This also checks the present fields of each settled record. A failed check rejects the result. The input rejection type describes the promises supplied to the operation. The combinator preserves the ordinary rejection path, including errors thrown by an iterator or a `then` getter. It does not walk the input a second time.
 
 ## Array.fromAsync
 

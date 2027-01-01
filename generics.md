@@ -29,6 +29,33 @@ An established upper bound supplies the operations available in an unspecialized
 
 The parameter itself stays opaque. A value of the bound is not necessarily a value of `T`, a reference to the bound is not a reference to `T`, and a dependent expression still waits for its inputs. A store admitted by an upper bound alone is not proof that every narrower specialization admits it. Unknown or cyclic bounds remain conservative; checking an operation does not execute a dependent builder or invent a closed specialization.
 
+### A bound that mentions its own parameter
+
+A bound such as `T: type extends Eq.<T>` needs a candidate for `T` before the bound can be checked. In the call below, `v` is declared as `any`. The call can still infer `Point` from the actual arguments, check `Point` against `Eq.<Point>`, and enter the body with `T` bound to `Point`.
+
+<!-- run -->
+```js
+interface Eq<T: type> { eq(other: T): boolean; }
+class Point implements Eq.<Point> {
+  x: uint8 = 1;
+  eq(other: Point): boolean { return this.x === other.x; }
+}
+function same<T: type extends Eq.<T>>(a: T, b: T): boolean { return a.eq(b); }
+const v: any = new Point();
+if (!same(v, v) || !same.<Point>(v, v)) throw Error();
+```
+
+The candidate is provisional while the bound is checked. A failure leaves the next call independent. A reference supplies the location's declared type and keeps the usual liveness checks. If inference supplies no candidate, a declared default can supply one. The bound cannot serve as its own argument. This rule does not allow a computed constraint to evaluate its own parameter or a default to read a later parameter.
+
+<!-- run: throws -->
+```js
+interface Eq<T: type> { eq(other: T): boolean; }
+class Other { eq(other: string): boolean { return true; } }
+function check<T: type extends Eq.<T>>(a: T): type { return T; }
+const v: any = new Other();
+check(v);
+```
+
 ### Generic Application Syntax
 
 Generic parameters are declared with ```<...>``` at declaration sites, as in ```class A<T: type> {}``` and ```function f<V: int32>() {}```. Every application of generic arguments, whether in a type or an expression, uses ```.<...>```, as in ```new A.<uint32>(1024)``` and ```f.<5>()```. The leading ```.``` removes the grammar ambiguity between generic argument lists and comparison operators, since ```a<b>(c)``` parses as chained comparisons today. Inside a generic argument list the tokens ```>>``` and ```>>>``` close nested lists, as in ```[].<[].<uint8>>```, rather than lexing as shift operators.

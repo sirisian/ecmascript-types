@@ -206,7 +206,7 @@ const echo: Generator.<uint8, void, string> = do * {
 
 A contextual type flows into the `yield` operands, which is the same mechanism that reaches a plain `do`'s tails: in each form it finds the position that carries the value out.
 
-That is what the typed version buys over the IIFE. `Promise.all` takes an iterable of promises, so `Y` is checked against what it will await - the `channel.update()` above has to yield a promise, and the checker says so at the yield rather than at the `await`. Through `function* () {}.call(this)` the same relation exists but has to be read through a call whose `this` is supplied separately.
+A `do *` passed to [`Promise.all`](standardlibrary.md#promise-statics) can yield ordinary values alongside promises. If `channel.update()` returns `Promise.<uint8, Error>`, yielding its result and a plain `uint8` contributes bytes in both positions. Only the promise contributes `Error`. An explicit yield contract on the generator is checked independently at each `yield`.
 
 `async do * { … }` is the async generator form, an `AsyncGenerator.<Y, R, N>`, with `await` and `yield` both belonging to it. The three forms cover the three function bodies the language has.
 
