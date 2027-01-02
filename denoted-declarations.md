@@ -25,6 +25,17 @@ An expression *denotes* a declaration when no step between the two can change. T
 
 They combine freely: `const { Paint: P } = Car` is `Color` for a `class Car { static readonly Paint = Color; }`. A `let`, a parameter, a member of an ordinary object, a getter, an element, a call and a `?:` can all change, so an expression with one of them denotes nothing. Nothing is refused because of that. `limits.top` in the next section is an example.
 
+A missing member and an unresolved lookup have different consequences in a type name. For a module namespace, the checker can report the first missing or ambiguous export without evaluating an export. For an ordinary object, the checker needs evidence that the property is absent, including from the prototype chain, and that no intervening operation can supply it.
+
+<!-- run: static -->
+```js
+class Box {}
+const shapes = { Box };
+function unpack(box: shapes.Bix) {}
+```
+
+Writing `shapes.Box` fixes the spelling. A `const` binding alone leaves its object mutable, so later writes, accessors and uncertain lookups can require evaluation. An existing member can denote a singleton value, as in `limits.top` for `const limits = { top: 42 }`.
+
 The same rule answers for classes and aliases:
 
 ```js

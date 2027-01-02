@@ -161,6 +161,23 @@ const w = { x: key.x, y: key.y } := Vector2; // a fresh Vector2
 
 Two prints of that bridge to keep in view. Private fields are not properties, so they don't reach the composite: two instances differing only in ```#hidden``` state produce the *same* composite, which is correct for a key but surprising for a fingerprint. And the class's nominal brand is dropped - ```Composite``` is structural, so two different value classes with identical field names and types intern together. A program that wants the brand in the key puts the type in the key, and interned type objects make that free: ```Composite({ kind: Vector2, x: v.x, y: v.y })```.
 
+### Checking a fresh input
+
+An established typed creation can diagnose a missing required field, an undeclared key, a wrong sequence length or an impossible literal conversion in a fresh input. This applies to nested literals and to a shape supplied by the receiving position. Keys are judged after duplicate definitions have been resolved. A stored source, getter or spread can still require a runtime check.
+
+<!-- run: static -->
+```js
+const pixel: Composite.<{ red: uint8 }> = Composite({ red: "300" });
+```
+
+Members use explicit conversion. A numeric `300` is a valid input and produces `44`. A string requires parsing.
+
+<!-- run -->
+```js
+const pixel: Composite.<{ red: uint8 }> = Composite({ red: 300 });
+if (pixel.red !== uint8(44)) throw new Error("unexpected conversion");
+```
+
 ## Tuple Composites
 
 The upstream proposal declines an array form for now, sketching only a ```Composite.of``` that would spell ```{ 0: 'a', 1: 'b', 2: 'c', length: 3 }```, and its stated reservations are that the result would have an enumerable ```length```, no ```Symbol.iterator```, and a creation cost that grows with the element count. This proposal keeps the array form, because the objections are prototype problems and cost problems, and a typed runtime dissolves the first and prices the second. One honesty note first: upstream's ```Composite``` applied to an array already returns something today - the index-keyed *record*, since ```length``` is own but non-enumerable and is dropped - so the tuple kind below changes the result of an existing call rather than filling a hole, and the deviations list flags it as such.

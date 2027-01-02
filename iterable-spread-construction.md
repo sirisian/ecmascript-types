@@ -11,6 +11,18 @@ run(...[{ fn(value: U): U { return value; } }]);
 
 The source method adopts the generic declaration supplied by its potential destination. When ordinary Array value iteration actually consumes that live data contribution, its selected alternative reaches parameter admission. The boundary cannot silently replace it with the overlapping nongeneric arm. The source Array does not acquire a tuple backing contract merely because its elements receive different construction contexts.
 
+## When a spread can be diagnosed early
+
+When ordinary iteration is intact, a fresh dense array of primitive literals can expose the arguments of a single positional signature. A typed declaration supplies that contract even when the call uses ordinary JavaScript syntax. The checker can point out a bad value or a missing argument. It accounts for optional positions, defaults and rests.
+
+<!-- run: static -->
+```js
+function draw(x: uint8, y: uint8) {}
+draw(...[1]);
+```
+
+A replacement iterator can change the values and the count. Holes may read inherited properties. With an uncertain iterator, checking uses the contributions available at runtime. The early check never selects an overload, bypasses iteration or gives a spread permission to forward a reference.
+
 ## Choosing source contexts
 
 Project the potential source sequence onto the established signature without executing values. Concatenate finite fresh Array-literal positions and direct arguments, counting elisions as positions. Apply explicit-name pinning and the existing fixed/rest destination rules. Homogeneous Array rests supply their element type; determined tuple rests supply effective positions after substitution, including finite runs and required suffixes. Preserve declaration identity, captured arguments and callable views. A reference destination has no fresh value context.

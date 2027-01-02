@@ -16,6 +16,28 @@ The applicable source unit belongs to the obligation. Deferring a metadata judgm
 
 An inapplicable diagnostic does not erase facts. In particular, an established empty meet stays empty when its error is suppressed. An unknown result, an empty domain, a hook failure and an abandoned evaluation are different outcomes. None creates a reference or extends reference liveness.
 
+## Values reaching a typed position
+
+In a conditional, each arm that can supply the result has to fit the receiving type. A dynamic arm keeps its own runtime check. It cannot hide a known error on another path. The same rule applies to the values that can escape a short circuit. For example, the left operand of `name ?? fallback` contributes only its non-nullish part.
+
+<!-- run: static -->
+```js
+function label(useInput: boolean, input: any, count: uint8): string {
+    return useInput ? input : count;
+}
+```
+
+Write `String(count)` to format the number. Narrowing and literal construction still apply to each arm. A branch that cannot supply the result adds no obligation. In an async return the receiving check applies to the awaited value.
+
+An object spread may obscure every key. The literal still produces an object, so returning it directly as a string fails before the function runs.
+
+<!-- run: static -->
+```js
+function label(input: any): string {
+    return { ...input };
+}
+```
+
 ## Host records
 
 An engine may expose an immutable host diagnostic record with a family, rule, phase, primary source location, owning unit, applicability, arguments and related locations. This proposal does not require a JavaScript-visible `error.code` property or a specific rendering order, number of secondary errors, wording, or language of the message.

@@ -102,6 +102,18 @@ class Pairs<K: type, V: type> {
 Generic function types, interface call signatures, and generic function and arrow expressions declare their parameters the same way: ```<T: type>(x: T) => T```.
 
 
+### Defaults of applied classes
+
+A type argument with a default does not create an instance of its enclosing reference class. Once the class body is known, the same default check applies to a closed application as to a non-generic class.
+
+<!-- run: static -->
+```js
+class Box<T: type> { value: T; }
+let box: Box.<uint8>;
+```
+
+Initialize the binding with an instance, declare a class default, or admit absence explicitly. A nullable binding can start at `null`. An empty dynamic array of boxes needs no box.
+
 ### Library Type Applications
 
 Dependent built-in applications retain their formation rules until their arguments are known. Recheck a closed application before publishing it, even through nested aliases, container arguments, member types or unused function signatures. For example, `type C<T: type> = Composite.<T>; type Bad = C.<uint8>;` fails the same shape rule as direct `Composite.<uint8>`, and an alias cannot hide an invalid `vector` lane type or count. Open applications remain deferred. Recursive traversal must terminate and keep shadowed parameters distinct; forming a type executes no value constructor.

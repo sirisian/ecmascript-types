@@ -234,6 +234,14 @@ Admission to this value language does not erase the field's declared type. A `Ra
 
 There is no bare-range metadata argument: `uint8.<1..=6>` is not a type, and the range is written under the key that says what it means. Dispatch in the metadata system is by claimed key, and a bare range carries no key to route by; a grammar-level desugaring would need no dispatch but would give one type two spellings, which is the thing `bounds` was adopted to stop.
 
+<!-- run: static -->
+```js
+const die: uint8.<1..=6> = 9;
+```
+
+If a meta type claims `bounds`, use `uint8.<{ bounds: 1..=6 }>`. The bare spelling fails at the annotation even for an initializer inside the interval.
+
+
 <!-- run -->
 ```js
 type NumberBounds<T: type extends Ordered.<T>> = {

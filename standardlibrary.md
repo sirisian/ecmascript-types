@@ -199,7 +199,41 @@ const groups = Object.groupBy([1, 2, 3, 4], (n: uint32) => n % 2 == 0 ? 'even' :
 // groups: { [key: string]: [].<uint32> }
 ```
 
+## Strict comparisons with Number constants
+
+A known read of `Number.MAX_VALUE` gives a `number`. A comparison with a typed `float64` can never succeed under strict equality. Write `d === float64(Number.MAX_VALUE)` to compare values of the same type. A numeric literal such as `1` can already take its type from the other operand.
+
+<!-- run: static -->
+```js
+function isLargest(d: float64): boolean {
+    return d === Number.MAX_VALUE;
+}
+```
+
+## Converting a typed number to bigint
+
+The original `BigInt` function rejects a typed numeric argument. When the operation and the incompatible domain are known in checked code, the diagnostic can point directly to the argument. Use the explicit `bigint` conversion for this input. Ordinary `BigInt(5)` keeps its ECMAScript behavior.
+
+<!-- run: static -->
+```js
+const count: uint32 = 5;
+BigInt(count);
+```
+
+<!-- run -->
+```js
+const count: uint32 = 5;
+if (bigint(count) !== 5n) throw new Error("unexpected count");
+```
+
 ## Keyed Collections
+
+A receiving type can supply missing type arguments to the matching constructor. A proved intrinsic `Set` cannot produce a `Map`. A local or replaced constructor with the same name may have a different result.
+
+<!-- run: static -->
+```js
+const counts: Map.<string, uint8> = new Set();
+```
 
 An intrinsic collection can give a fresh call or construction in an array initializer a result type. Each element of a Set receives its element position. In a Map entry the key and the value receive independent positions. Earlier references keep their types. An explicit application wins, and ordinary iteration, replacement of duplicate entries and checks of the surviving contents still apply.
 
