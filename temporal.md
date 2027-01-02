@@ -8,6 +8,7 @@ Temporal objects are reference types. They are frozen, so a typed field holding 
 
 Every Temporal API that takes a unit takes a string today. As an enumeration the same call sites keep their spelling and gain checking:
 
+<!-- run: setup units -->
 ```js
 enum Unit: string { // Exposed as Temporal.Unit
 	Nanosecond = 'nanosecond',
@@ -21,7 +22,9 @@ enum Unit: string { // Exposed as Temporal.Unit
 	Month = 'month',
 	Year = 'year'
 };
+```
 
+```js
 duration.total(Temporal.Unit.Second);
 // duration.total('secnod'); // TypeError: not a Temporal.Unit
 ```
@@ -81,32 +84,56 @@ class Temporal.Now {
 
 ## Durations as Dimensioned Quantities
 
-A duration measured in a fixed time unit is a quantity with dimension ```{ s: 1 }``` and a ratio giving its scale, exactly like the unit aliases in the primitive metadata document. The ```Dimensions``` operator blocks there are written for ```float32```; the same blocks are declared for ```float64```, which is what nanosecond-scale totals need.
+A fixed duration has time exponent `s: 1`. Use the same [metadata builder](primitivemetadata.md#compound-prefixed-derived-units) for a named unit and the corresponding return type of `total`. A partial record such as `{ s: 1, ratio: 0.001 }` can describe the same millisecond after defaulting, but type identity also depends on which keys were supplied.
 
+This runnable example exposes the unit enumeration locally and uses the seven SI exponents from [primitive metadata](primitivemetadata.md). Each ratio is an exact fraction. An integer pair in the builder avoids passing a rounded binary Number.
+
+<!-- run: with units -->
 ```js
-type Second = float64.<{ s: 1 }>;
-type Millisecond = float64.<{ s: 1, ratio: 1/1000 }>;
-type Nanosecond = float64.<{ s: 1, ratio: 1/1000000000 }>;
-type Hour = float64.<{ s: 1, ratio: 3600 }>;
-```
+const Temporal = { Unit };
+type Dimensions = {
+	m: int32, kg: int32, s: int32, A: int32, K: int32, mol: int32, cd: int32, ratio: rational64
+};
+meta Dimensions {
+	default = { m: 0, kg: 0, s: 0, A: 0, K: 0, mol: 0, cd: 0, ratio: 1 };
+	subtype(a, b) {
+		return a.m === b.m && a.kg === b.kg && a.s === b.s && a.A === b.A
+			&& a.K === b.K && a.mol === b.mol && a.cd === b.cd;
+	}
+	conversionFactor(a, b) { return a.ratio / b.ratio; }
+}
 
-```total``` maps a fixed time unit to the matching dimensioned type. The ratio comes from a compile-time function over the enumeration, the same way ```multiplyDimensions``` computes a return type in the primitive metadata document:
-
-```js
 function unitRatio(unit: Temporal.Unit): rational64 {
 	switch (unit) {
-		case Temporal.Unit.Nanosecond: return 1/1000000000;
-		case Temporal.Unit.Microsecond: return 1/1000000;
-		case Temporal.Unit.Millisecond: return 1/1000;
+		case Temporal.Unit.Nanosecond: return rational64(1, 1000000000);
+		case Temporal.Unit.Microsecond: return rational64(1, 1000000);
+		case Temporal.Unit.Millisecond: return rational64(1, 1000);
 		case Temporal.Unit.Second: return 1;
 		case Temporal.Unit.Minute: return 60;
 		case Temporal.Unit.Hour: return 3600;
+		default: throw new RangeError();
 	}
 }
 
+function timeDimensions(unit: Temporal.Unit): Dimensions {
+	return { m: 0, kg: 0, s: 1, A: 0, K: 0, mol: 0, cd: 0, ratio: unitRatio(unit) };
+}
+
+type Second = float64.<timeDimensions(Temporal.Unit.Second)>;
+type Millisecond = float64.<timeDimensions(Temporal.Unit.Millisecond)>;
+type Nanosecond = float64.<timeDimensions(Temporal.Unit.Nanosecond)>;
+type Hour = float64.<timeDimensions(Temporal.Unit.Hour)>;
+
+type Written = float64.<{ m: 0, kg: 0, s: 1, A: 0, K: 0, mol: 0, cd: 0, ratio: 0.000000001 }>;
+if (Nanosecond !== Written) throw new Error();
+```
+
+The library signature below uses this builder for fixed units. Calendar units require a reference point.
+
+```js
 partial class Temporal.Duration {
 	// Fixed time units carry a dimension.
-	total<U: Temporal.Unit>(unit: U): float64.<{ s: 1, ratio: unitRatio(U) }>
+	total<U: Temporal.Unit>(unit: U): float64.<timeDimensions(U)>
 		where U <= Temporal.Unit.Hour { /* … */ return 0; }
 
 	// Calendar units need a reference point and produce a plain count.
@@ -157,10 +184,10 @@ Because the ratio rides along, mixing scales stays correct without the programme
 
 ```js
 partial class Temporal.Duration {
-	total<U: Temporal.Unit>(unit: U): decimal128.<{ s: 1, ratio: unitRatio(U) }>
+	total<U: Temporal.Unit>(unit: U): decimal128.<timeDimensions(U)>
 		where U <= Temporal.Unit.Hour { /* … */ return 0; }
 }
-const exact: decimal128.<{ s: 1 }> = elapsed.total(Temporal.Unit.Second);
+const exact: decimal128.<timeDimensions(Temporal.Unit.Second)> = elapsed.total(Temporal.Unit.Second);
 ```
 
 Overloading on return type selects between these, as described in the main proposal.

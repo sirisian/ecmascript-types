@@ -114,28 +114,38 @@ const title = match (await client.get('/article/1')) {
 
 ## Header Parsing
 
-```Retry-After``` is seconds or an HTTP date; ```Link``` is a comma-separated list of URI references with parameters. Both are strings with structure, which is the regular expression pattern's job, and the typed groups mean the bindings exist exactly when the pattern says they do.
+`Retry-After` can contain a delay in seconds or an HTTP date. The retry loop sleeps in milliseconds. Accept digits or a date ending in `GMT`, fall back to one second on invalid input, and clamp past dates to zero. The caller can supply the current time for a deterministic test.
 
+<!-- run -->
 ```js
-function retryDelay(header: string): float64 {
-	return match (header) {
-		when /(?<seconds>\d+)/ { groups: { let seconds } }:
-			float64.parse(seconds);
-		when /.+ GMT/:
-			Date.parse(header) - Date.now();
+function retryDelay(header: string, now: number = Date.now()): float64 {
+	const ms: number = match (header.trim()) {
+		when /(?<seconds>\d+)/ { groups: { let seconds } }: Number(seconds) * 1000;
+		when /.+ GMT/: Date.parse(header.trim()) - now;
 		default: 1000;
 	};
+	return float64(Number.isFinite(ms) ? Math.max(0, ms) : 1000);
 }
 
+if (Number(retryDelay("2", 0)) !== 2000 || Number(retryDelay("-2", 0)) !== 1000) throw new Error();
+if (Number(retryDelay("Thu, 01 Jan 1970 00:00:01 GMT", 250)) !== 750) throw new Error();
+if (Number(retryDelay("Thu, 01 Jan 1970 00:00:01 GMT", 2000)) !== 0) throw new Error();
+```
+
+This client accepts a single `Link` entry with just the `next` relation. A general client would first parse the list and quoted parameters. Full matching keeps a second entry from slipping through as trailing text.
+
+<!-- run -->
+```js
 function nextPage(link: string): string | null {
-	return match (link) {
-		when /<(?<url>[^>]+)>;\s*rel="next".*/ { groups: { let url } }: url;
+	return match (link.trim()) {
+		when /<(?<url>[^<>\s]+)>;\s*rel="next"/ { groups: { let url } }: url;
 		default: null;
 	};
 }
+if (nextPage('</p/2>; rel="next"') !== "/p/2") throw new Error();
+if (nextPage('<>; rel="next"') !== null || nextPage('</p>; rel="prev"') !== null) throw new Error();
+if (nextPage('</p>; rel="next", </q>; rel="last"') !== null) throw new Error();
 ```
-
-A pattern matches the entire subject - the whole-string discipline every string constraint in this proposal uses - so the ```Link``` pattern spells its own trailing ```.*``` rather than inheriting a silent search. Misspell ```url``` as ```uri``` in the destructure and the arm is a compile-time TypeError against the match result's ```groups``` type; that error is this extension earning its keep at a boundary regexes have owned since the web began.
 
 ## The Request Cache
 

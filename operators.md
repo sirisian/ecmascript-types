@@ -24,6 +24,8 @@ a < b;              // boolean
 
 Two behaviours are worth stating because a type's name does not imply them. **Division truncates**, so ```7 / 2``` is 3 and not 3.5: the result type is an integer type, and an integer type has no 3.5 to hold. **Arithmetic wraps**, so ```1 - 3``` at ```uint8``` is 254. The forms that trap or clamp instead are ```checked``` and ```saturating```, described in the main [README](README.md).
 
+For an `int32` dividend and a validated `Divisor = int32.<{ nonZero: true }>`, declare the pair in a [primitive operator block](primitivemetadata.md#nonzero-and-division) or convert the divisor explicitly with `int32(by)`. A bare `int32` binding can retain metadata, so assigning the value to one does not by itself select plain arithmetic.
+
 A one-bit integer is an integer, so ```boolean1``` arithmetic wraps at one bit and ```1 + 1``` is 0. The name suggests a Boolean; the family is integer.
 
 Instructions: ```add```/```sub```/```imul``` and ```shl```/```and``` on x86-64, the same on AArch64. A width narrower than the register wraps with a mask the compiler emits; a ```uint128``` is a pair of registers and an add-with-carry.

@@ -152,11 +152,13 @@ Checking an existing composite preserves its identity and its set of keys. Given
 
 **From a value class to a composite and back.** `Composite(v)` interns the own enumerable public fields of a value class instance. To create a fresh instance from those fields, supply an object literal to the ordinary class conversion. This makes the choice of fields explicit.
 
+<!-- run -->
 ```js
 value class Vector2 { x: float32; y: float32; }
-const v = new Vector2();
+const v = { x: 3, y: 4 } := Vector2;
 const key = Composite(v);            // Composite.<{ x: float32; y: float32 }>
 const w = { x: key.x, y: key.y } := Vector2; // a fresh Vector2
+if (Reflect.typeOf(w) !== Vector2 || Number(w.x) !== 3 || Number(w.y) !== 4) throw new Error();
 ```
 
 Two prints of that bridge to keep in view. Private fields are not properties, so they don't reach the composite: two instances differing only in ```#hidden``` state produce the *same* composite, which is correct for a key but surprising for a fingerprint. And the class's nominal brand is dropped - ```Composite``` is structural, so two different value classes with identical field names and types intern together. A program that wants the brand in the key puts the type in the key, and interned type objects make that free: ```Composite({ kind: Vector2, x: v.x, y: v.y })```.

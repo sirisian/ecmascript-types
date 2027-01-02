@@ -2092,18 +2092,18 @@ So ```Math.mod``` is not a slower spelling of ```%``` chosen for its sign. For t
 
 Wrapping the most negative division rather than trapping it is what makes the second and third rows free on ARM, where ```sdiv``` produces exactly that value. An engine needs at most one predictable compare against zero, and none on a platform whose fault handler can tell the two cases apart.
 
-**A divisor that cannot be zero needs no check at all.** The ```nonZero``` constraint in [primitive metadata](primitivemetadata.md) moves the RangeError from every division to the boundary where the value was built, and control flow reaches it without an annotation:
+**A proved nonzero divisor can avoid a repeated zero check.** For plain integers the branch below already excludes zero on the division path. A library can also validate a [divisor with primitive metadata](primitivemetadata.md#nonzero-and-division) and declare division for that pair of operand types.
 
+<!-- run -->
 ```js
 function ratio(a: int32, b: int32): int32 {
-  if (b != 0) {
-    return a / b; // b is int32.<{ nonZero: true }> here. No guard, and it cannot throw
-  }
+  if (b != 0) return a / b;
   return 0;
 }
+if (Number(ratio(10, 0)) !== 0 || Number(ratio(10, 3)) !== 3) throw new Error();
 ```
 
-Because the most negative division wraps instead of throwing, a division by a non-zero divisor cannot fail, which makes it a pure expression: it can be hoisted out of a loop and dropped when its result is unused.
+A guard does not attach metadata. An engine must preserve the selected operator and the wrapping result of signed minimum divided by `-1`, even on machines whose division instruction traps on that pair.
 
 **Float remainder is not cheap.** ```float32 % float32``` is a true floating point remainder rather than a machine instruction, and costs far more than the integer form.
 
@@ -2472,6 +2472,14 @@ const two: [int32, int32] = f();
 const [b, ...c] = two; // 2 and [3]
 const record: { a: uint8; b: float32; } = f();
 const { a: d, b: e } = record; // 1 and 2
+if ([a, b, ...c, d, e].join() !== "1,2,3,1,2") throw new Error();
+```
+
+<!-- run: static -->
+```js
+function f(): [int32] { return [1]; }
+function f(): [int32, int32] { return [2, 3]; }
+const [a] = f(); // Both results have a first element.
 ```
 
 See the section on overloading return types for more information: https://github.com/sirisian/ecmascript-types#overloading-on-return-type
@@ -2626,7 +2634,7 @@ type IExample = [string, uint32, string = 'c'];
 function f(): IExample {
   return ['a', 1];
 }
-f()[2]; // 'c'
+if (f()[2] !== 'c') throw new Error();
 ```
 
 #### Function Interfaces
@@ -2938,6 +2946,7 @@ A destructuring declaration uses `=` and places any required contracts on its bi
 <!-- run -->
 ```js
 let { (a: uint8), (b: uint32) } = { a: 1, b: 2 };
+if (Reflect.typeOf(a) !== uint8 || Reflect.typeOf(b) !== uint32) throw new Error();
 ```
 
 ### Counters
@@ -3384,6 +3393,17 @@ for (const a: int32 of f()) {}
 
 A class can define synchronous iteration with `*operator...()`. An object literal uses the generator method `*[Symbol.iterator]()`.
 
+<!-- run -->
+```js
+const source = {
+  *[Symbol.iterator]() { yield 1; yield 2; },
+  async *[Symbol.asyncIterator]() { yield 3; }
+};
+if ([...source].join() !== "1,2") throw new Error();
+const stream = source[Symbol.asyncIterator]();
+if (stream[Symbol.asyncIterator]() !== stream) throw new Error();
+```
+
 An array spread with a known element type can request a yield type. A synchronous `for...of` declaration can do the same with an explicit annotation or a fixed list of individually annotated names.
 
 <!-- run -->
@@ -3635,12 +3655,13 @@ let o = { (a: uint8): 1 };
 ```
 This syntax is used because like destructuring the grammar cannot differentiate the multiple cases where types are included or excluded resulting in an ambiguous grammar. The parenthesis cleanly solves this.
 
+<!-- run -->
 ```js
-let a = [];
-let o = { a };
-o = { a: [] };
-o = { (a: [].<uint8>): a }; // use the existing a as the input
-o = { (a: [].<uint8>): [] }; // new object with property a set to an empty array of type [].<uint8>
+const a = [1, 2];
+const existing = { (a: [].<uint8>): a };
+const fresh = { (a: [].<uint8>): [] };
+if (existing.a.join() !== "1,2" || fresh.a.length !== 0) throw new Error();
+if (Reflect.typeOf(existing.a[0]) !== uint8) throw new Error();
 ```
 
 This syntax works with any arrays:
@@ -4734,6 +4755,20 @@ class A {
 ```
 
 Use `operator==` for loose equality. Inequality derives from it. Short-circuiting logical expressions retain their normal evaluation rules. Prefix and postfix updates use the same declaration and the expression selects the new or old value respectively.
+
+<!-- run -->
+```js
+class Counter {
+  constructor(n) { this.n = n; }
+  operator++() { return new Counter(this.n + 1); }
+  operator==(rhs: Counter) { return this.n === rhs.n; }
+}
+let current = new Counter(1);
+const before = current++;
+const after = ++current;
+if (before.n !== 1 || after.n !== 3 || !(before != after)) throw new Error();
+if (after != new Counter(3)) throw new Error();
+```
 
 The strict equality operators ```===``` and ```!==``` are not overloadable and always retain their identity semantics. What identity means follows from the type. A reference type's identity is the reference, so two distinct objects are never ```===```. A value type's identity is its value, as it already is for ```uint8``` and ```string```, so two value type class instances are ```===``` exactly when their fields are, compared field by field as the keyed collections section describes.
 

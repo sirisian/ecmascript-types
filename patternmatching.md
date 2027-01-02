@@ -303,18 +303,37 @@ A valid design gives a literal one value at one position, whether it stands alon
 
 ### Regular expression patterns
 
-A regular expression literal is a pattern over a ```string``` position. It matches when the pattern matches the *entire* subject - the whole-string discipline this proposal uses everywhere a pattern constrains a string, from ```StringPattern``` metadata to parsing - and a search is spelled by writing the pattern as a search, ```/.*error.*/```. Its typed match result is available to a juxtaposed object pattern, so the capture types of [typed regular expressions](regexp.md) flow into bindings:
+A regular expression pattern tests a string in full. A prefix leaves the matcher free to backtrack, so `"ab" is /a|ab/` succeeds. Write `/.*error.*/s` to allow surrounding text. Other subjects fail without string conversion.
 
+An object pattern on the same line as a literal sees its successful match result. The [capture types](regexp.md#match-results) supply the types of the bindings. The following example checks a date's spelling and extracts its year and month. Calendar validation is a separate step.
+
+<!-- run -->
 ```js
-match (line) {
-  when /(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})/ { groups: { let year, let month } }:
-    Date.parse(year, month);       // year, month: string, and the group names are checked
-  when /\s*/: skip();
-  default: throw new SyntaxError(line);
+function monthKey(line: string): string | null {
+  return match (line) {
+    when /(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})/ { groups: { let year, let month } }:
+      year + "-" + month;
+    default: null;
+  };
+}
+if (monthKey("2026-10-31") !== "2026-10" || monthKey("x2026-10-31") !== null) throw new Error();
+```
+
+A misspelled group or out-of-range capture number is a static type error, even in a clause that never runs.
+
+<!-- run: static -->
+```js
+function yearOf(line: string) {
+  return match (line) {
+    when /(?<year>\d{4})/ { groups: { let yaer } }: yaer;
+    default: null;
+  };
 }
 ```
 
-A misspelled group name in that pattern is a compile-time TypeError, because the match result's ```groups``` has an exact object type; this is the difference between a pattern language with types and one with conventions.
+A bare RegExp name also tests membership. In either form the matcher starts at zero, leaves `lastIndex` alone and uses the built-in matcher even if `exec` has been replaced. To request ordinary search, custom execution or stateful iteration, call `exec` explicitly. Only a literal can supply the attached result pattern. A name followed by a shape still denotes a type test.
+
+The result is matched once. A failed property pattern or guard advances to the next arm. An `and` following the result pattern tests the original string. Captures introduce the usual scoped values, without a reference to the matcher's internal storage.
 
 ### Extractor patterns
 

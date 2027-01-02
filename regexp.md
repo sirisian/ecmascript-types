@@ -1,12 +1,10 @@
 # Typed Regular Expressions
 
-A regular expression literal is a compile-time constant that engines already parse before the program runs. This extension puts that parse to work in the type system: the number and kind of capture groups, the names of named groups, and the flags all become part of the literal's type. Match results then have exact shapes instead of being growable arrays with an attached dictionary, callbacks passed to ```replace``` get typed parameters instead of positional ```arguments```, and a mistyped group name is a compile-time TypeError rather than an ```undefined``` discovered in production.
-
-The performance goal is served directly. When the shape of a match is known at the call site an engine can allocate the result as a fixed tuple with a fixed-shape ```groups``` object, elide ```groups``` and ```indices``` entirely when the program never reads them, and compile the matcher once at the literal rather than on first use.
+A regular expression literal supplies capture counts, names and participation information during parsing. A [pattern](patternmatching.md#regular-expression-patterns) can check group names and type the captured values without executing the matcher at check time.
 
 ## Pattern Types
 
-A regular expression has type ```RegExp.<Captures, Groups, Flags>```, where ```Captures``` is a tuple of the capture group types in source order (a tuple type, per the main proposal), ```Groups``` is an object type of the named groups, and ```Flags``` is the literal flags string. All three are inferred from a literal:
+The literal type is `RegExp.<Captures, Groups>`. `Captures` lists the numbered captures in source order and `Groups` describes the named ones. An attached object pattern uses the literal flags directly. The library sketches below also use a `Flags` parameter for calls through variables.
 
 ```js
 const date = /(\d{4})-(\d{2})-(\d{2})/;
@@ -36,6 +34,26 @@ const c = /(?<protocol>https?):\/\/(?<port>\d+)?/;
 The rule is syntactic and decidable from the pattern alone: a group is non-optional when every path through the pattern that produces a match enters it exactly once.
 
 ## Match Results
+
+A result pattern can read `0` for the whole match, then `1` through the number of captures, `length`, `input`, `index` and `groups`. Without named captures the value of `groups` is `undefined`. An optional capture has a present field whose value may be `undefined`. The `d` flag adds `indices`, with the same numbering and group names. Its pairs are `[number, number]` offsets in UTF-16 code units, ending just past the capture.
+
+<!-- run -->
+```js
+function width(text: string): number {
+  return match (text) {
+    when /(?<first>.)/du { indices: { groups: { first: [let start, let end] } } }:
+      end - start;
+    default: 0;
+  };
+}
+if (width("😀") !== 2 || width("x") !== 1 || width("xy") !== 0) throw new Error();
+```
+
+A bare test needs no observable result array. For a literal with known keys an engine can specialize the capture reads. Computed keys, rest objects and escaping values must still see the ordinary result and preserve identity.
+
+### Library design for `exec`
+
+The following library signatures explore carrying flags through method calls. Their third type argument and narrower index types are separate from the two-argument literal inference and the result patterns above.
 
 ```js
 type RegExpExecArray<Captures: type extends [].<any> = [], Groups: type = {}, Flags: string = ''> = [string, ...Captures] & {

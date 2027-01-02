@@ -122,7 +122,7 @@ A meta type that needs the base only inside a hook declares no parameter and kee
 Two examples will be used, a dimensions (units of measure) and bounds (minimum and maximum constraints from JSON Schema).
 
 **Metadata Type**: Dimensions  
-Tracks SI base dimensions as integer exponents plus a rational scale factor for unit prefixes. The ratio field encodes the relationship between a prefixed unit and its base SI unit (e.g., ```ratio: 1000``` for kilometers, ```ratio: 1/1000``` for millimeters).
+Tracks SI base dimensions as integer exponents plus a rational scale factor for unit prefixes. The ratio field encodes the relationship between a prefixed unit and its base SI unit (e.g., ```ratio: 1000``` for kilometers, ```ratio: 0.001``` for millimeters).
 
 <!-- run: setup dimensions -->
 ```js
@@ -336,35 +336,37 @@ The larger change is that **validation is exact**. The four-field form compared 
 
 ### nonZero and division
 
-`nonZero` is the one constraint a range cannot express, since excluding a single interior value would need a union of two disjoint ranges. It earns its place because it is the constraint the hardware cares about.
+For signed integers, excluding zero leaves two intervals. For unsigned integers a lower bound of one suffices. An array may be empty, and its length alone proves neither a positive value nor an `int32` representation.
 
-Integer division throws a RangeError when its divisor is zero, so an engine emits a test and a branch before every `idiv`. A divisor whose type cannot be zero needs neither, and the check moves from every division to the one boundary where the value was built.
+Here is a self-contained constraint for a library that divides signed integers. The validator rejects zero when constructing a `Divisor`. The primitive block states which operands can mix and what the operation returns.
 
+<!-- run -->
 ```js
+type Bounds = { nonZero: boolean };
+meta Bounds {
+	default = { nonZero: false };
+	subtype(a, b) { return a.nonZero || !b.nonZero; }
+	validate(value, b) { return !b.nonZero || Number(value) !== 0; }
+}
 type Divisor = int32.<{ nonZero: true }>;
 
+primitive int32 {
+	operator /(by: Divisor): int32;
+	operator %(by: Divisor): int32;
+}
+
 function scale(x: int32, by: Divisor): int32 {
-	return x / by; // No guard. `by` cannot be zero
+	return x / by;
 }
 
-scale(10, 3); // The literal is validated once, here
-// scale(10, 0); // TypeError: literal 0 fails NumberBounds.validate
+const by = Divisor(3);
+if (Number(scale(10, by)) !== 3 || Number(scale(-10, by)) !== -3) throw new Error();
+if (Number(scale(-2147483648, Divisor(-1))) !== -2147483648) throw new Error();
 ```
 
-A range that already excludes zero is non-zero without saying so, which `subtype` accounts for, so `uint32.<{ bounds: 1.. }>` is a `Divisor` and an array length is one for free.
+A bodyless declaration admits this pair and delegates the arithmetic to `int32`. It needs no result metadata. Without the declaration, use `x / int32(by)` to request ordinary division explicitly. Neither spelling changes the type of the divisor's storage or permits a reference to a different location type.
 
-The `narrow` hook makes the constraint reachable from ordinary control flow rather than only from an annotation. Guarding a divisor is the way this is written already, and now the guard is what removes the guard:
-
-```js
-function ratio(a: int32, b: int32): int32 {
-	if (b != 0) {
-		return a / b; // b: int32.<{ nonZero: true }> here, and the division cannot throw
-	}
-	return 0;
-}
-```
-
-Because the main proposal makes the most negative value divided by `-1` wrap rather than throw, a division by a non-zero divisor cannot fail at all. It is a pure expression, so it can be hoisted out of a loop, shared between `a / b` and `a % b`, and eliminated when its result is unused. That is the second half of what the constraint buys.
+`Divisor(0)` fails validation with a `TypeError`. For ordinary integer division, an established constant zero divisor is a static type error. A zero discovered at runtime throws a `RangeError`. A comparison such as `b != 0` can establish a local value fact without constructing a `Divisor` or declaring an operator. A user-defined field name alone proves nothing. An engine that proves the validation, the selected implementation and the absence of intervening writes can omit a redundant zero check. Signed division must still wrap the most negative value divided by `-1`, including on hardware that traps on that pair.
 
 ### Primitive Operators
 
@@ -635,17 +637,18 @@ Fields omitted from a metadata object take the owning meta type's default values
 
 ### Prefixed Units
 
-The `ratio` field encodes the prefix as a scale factor relative to the base SI unit.
+The `ratio` field encodes the prefix as a scale factor relative to the base SI unit. Its declared type is `rational64`. A written `0.01` is read from the source digits as exactly one hundredth. A Number computed elsewhere carries its actual binary value. An arithmetic expression such as `1/100` cannot occupy this type field.
 
+<!-- run: with dimensions -->
 ```js
 type Kilometer = float32.<{ m: 1, ratio: 1000 }>;
-type Centimeter = float32.<{ m: 1, ratio: 1/100 }>;
-type Millimeter = float32.<{ m: 1, ratio: 1/1000 }>;
-type Micrometer = float32.<{ m: 1, ratio: 1/1000000 }>;
-type Gram = float32.<{ kg: 1, ratio: 1/1000 }>;
-type Milligram = float32.<{ kg: 1, ratio: 1/1000000 }>;
-type Millisecond = float32.<{ s: 1, ratio: 1/1000 }>;
-type Microsecond = float32.<{ s: 1, ratio: 1/1000000 }>;
+type Centimeter = float32.<{ m: 1, ratio: 0.01 }>;
+type Millimeter = float32.<{ m: 1, ratio: 0.001 }>;
+type Micrometer = float32.<{ m: 1, ratio: 0.000001 }>;
+type Gram = float32.<{ kg: 1, ratio: 0.001 }>;
+type Milligram = float32.<{ kg: 1, ratio: 0.000001 }>;
+type Millisecond = float32.<{ s: 1, ratio: 0.001 }>;
+type Microsecond = float32.<{ s: 1, ratio: 0.000001 }>;
 ```
 
 ### Derived SI Units
@@ -665,9 +668,15 @@ type Dimensionless = float32.<{}>;
 
 ### Compound Prefixed Derived Units
 
+A kilometre per hour is 1000/3600 metres per second. The reduced fraction 5/18 has no terminating decimal expansion. Call a builder for the entire metadata record and construct the rational in its body. A gram per cubic centimetre has integral scale 1000.
+
+<!-- run: with dimensions -->
 ```js
-type KilometersPerHour = float32.<{ m: 1, s: -1, ratio: 1000/3600 }>;
-type GramsPerCubicCm = float32.<{ m: -3, kg: 1, ratio: (1/1000) / (1/1000000) }>;
+function speedUnit(): Dimensions {
+	return { m: 1, kg: 0, s: -1, A: 0, K: 0, mol: 0, cd: 0, ratio: rational64(5, 18) };
+}
+type KilometersPerHour = float32.<speedUnit()>;
+type GramsPerCubicCm = float32.<{ m: -3, kg: 1, ratio: 1000 }>;
 ```
 
 ### NumberBounds-Only Types (No Dimension)
@@ -1533,9 +1542,7 @@ primitive vector<float32.<const D: Dimensions>, const N: uint32> {
 	// boundary conversion. Just an example as float equality usually
 	// requires special handling.
 
-	operator==(rhs: vector.<float32.<D>, N>): boolean;
-
-	operator!=(rhs: vector.<float32.<D>, N>): boolean;
+	operator==(rhs: vector.<float32.<D>, N>): boolean; // != negates this result
 }
 
 
