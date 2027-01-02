@@ -99,7 +99,16 @@ class Pairs<K: type, V: type> {
 }
 ```
 
-Generic function types, interface call signatures, and generic function and arrow expressions declare their parameters the same way: ```<T: type>(x: T) => T```.
+Generic function types and interface call signatures can declare `<T: type>(x: T) => T`. A generic arrow expression has a body and can declare a result type before its arrow. The type parameters scope over the parameters, result and body. An async arrow puts `async` on the same line as the opening `<`. The complete arrow head distinguishes this form from a comparison like `async < limit`.
+
+<!-- run -->
+```js
+const identity = <T: type>(x: T): T => x;
+const later = async <T: type>(x: T): Promise.<T> => x;
+if (identity('value') !== 'value') throw Error();
+const n: uint8 = identity.<uint8>(7);
+const pending: Promise.<uint8> = later.<uint8>(n);
+```
 
 
 ### Defaults of applied classes

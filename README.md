@@ -1861,6 +1861,16 @@ A contextually typed function expression, arrow or object method checks each ord
 
 ### Typed Arrow Functions
 
+A [generic arrow](generics.md) declares its type parameters before the parameter list. Inside that list, destructuring takes the same annotations as a function declaration. Parentheses in the return position can group a union. When the result is itself a function type the enclosing arrow still needs its own `=>`.
+
+<!-- run -->
+```js
+const first = ([n: uint8]): (uint8 | null) => n;
+const read = ({ (a: uint8) }) => a;
+const id = <T: type>(x: T): T => x;
+if (id.<uint8>(read({ a: uint8(4) })) !== first([uint8(4)])) throw Error();
+```
+
 A checked direct call can use a result established by an ordinary immutable closure. `const make = () => new Dog()` and `const make = function () { return new Dog(); }` can both reveal `Dog`. This leaves the function's identity, argument count and unannotated parameters alone. A plain numeric literal by itself establishes no result contract. A mutable or explicitly erased binding gives no such guarantee.
 
 <!-- run: static -->
@@ -4900,6 +4910,19 @@ A subclass of a sealed class may itself be sealed or left open. Exhaustiveness, 
 A sealed class is the proposal's closed hierarchy. Combined with type objects being values, it gives a sum type without a new construct: the cases are the subclasses, and their type objects are the case labels.
 
 ### Abstract Classes
+
+A bodyless instance getter or setter in an abstract class can spell out `abstract`. Each is a separate obligation. A subclass can implement just the getter when the base declares only a getter.
+
+<!-- run -->
+```js
+abstract class Shape {
+  abstract get area(): number;
+}
+class Square extends Shape {
+  get area(): number { return 9; }
+}
+if (new Square().area !== 9) throw Error();
+```
 
 An implementation must match the obligation's instance property identity and member kind, with a compatible full signature. Each arm of an abstract method is an obligation of its own. An arm with other parameter types that is not compatible is an overload beside it, not an implementation of it, so a concrete class that declares only ```area(scale: number)``` still leaves ```area()``` unimplemented, while an abstract subclass may add such an overload for a class below it to complete. A static method or a field with the same name does not implement an abstract instance method. Getter and setter obligations are distinct, and computed Symbol keys retain their identity. Generator implementations are compared through their `Generator` or `AsyncGenerator` carrier return, and async implementations through their `Promise` return. Compatible inherited implementations count unless masked by a nearer declaration. An abstract redeclaration obeys ordinary signature compatibility and return covariance before becoming the nearest contract for its subclasses; `uint8` is not a covariant replacement for `number`. Determinable failures are early errors even inside an unused function.
 

@@ -152,6 +152,19 @@ The pattern grammar, one form at a time, each with its runtime meaning and its t
 
 ### Literal patterns
 
+A union beginning with a literal is a type test. Write `(v is 1) | 2` to combine the Boolean result with a bitwise operator. A template without substitutions uses its cooked string. Use interpolation to compare an evaluated expression.
+
+<!-- run -->
+```js
+const request: any = 'HEAD';
+const safe = match (request) {
+  when 'GET' | 'HEAD': true;
+  default: false;
+};
+const code: any = 2;
+if (!safe || !(code is 1 | 2)) throw Error();
+```
+
 A literal - number, string, boolean, ```null```, ```undefined```, a template with no substitutions - matches by SameValue, except that a bare ```0``` matches both zeros by SameValueZero while an explicit ```+0``` or ```-0``` distinguishes them. The literal takes the position type, by the same propagation that types a literal anywhere else: ```when 27:``` against a ```uint8``` field is a ```uint8``` 27, and against a ```decimal128``` field a decimal, so the comparison is within one type and the cross-type miss that propagation exists to prevent cannot happen here either. A literal that cannot take the position type - ```when 'baz':``` against a ```uint32``` - is a compile-time TypeError, the impossible-test rule narrowing already enforces. Where nothing gives the position a type, as in an untyped function, the literal takes the subject's numeric type when the clause runs, as a ```case``` label does, so ```when 1``` and ```case 1``` agree over a ```uint8``` 1; a BigInt keeps JavaScript's answer there, as it does at ```===```.
 
 ```NaN``` needs no special case here, which is worth saying because in an untyped matcher it needs one. It is a name, so it matches as a constant, and constants compare within a type by that type's SameValue, under which a NaN equals a NaN. What follows from the same rule is that a ```float32``` NaN does not match a ```float64``` one: they are values of different types, and no comparison in this proposal crosses types.
@@ -224,6 +237,19 @@ A pattern that is an identifier or member expression - not a literal, not a bind
 
 ### Object patterns
 
+A key may be quoted, numeric or computed. Each attempted computed property evaluates its key once, in source order. The resulting string or symbol identifies the cached read. Rest excludes the keys named by this attempt and copies the remaining own enumerable keys, including symbols. A dynamic key alone proves no fixed member type.
+
+<!-- run -->
+```js
+const key = Symbol('id');
+const row: any = { 'x-y': 3, [key]: 4, title: 'total' };
+const label = match (row) {
+  when { 'x-y': let x, [key]: let y, ...const rest }: rest.title + (x + y);
+  default: '';
+};
+if (label !== 'total7') throw Error();
+```
+
 ```{ key: pattern, ..., ...let rest }``` matches a subject that has each named member, each member's value matching its sub-pattern; ```{ let x }``` is shorthand for ```{ x: let x }```. Presence is the ```in``` test, so an optional member that is absent fails the pattern rather than matching ```undefined```, and matching the *absence* is written with a guard or by matching the member against a union with ```undefined``` where the type says that is possible. A pattern names the member the *declaration* names. Where a [decorator](decorators.md) has given a member a different name on the wire - ```@field('street_address') streetAddress: string``` - it is ```streetAddress``` a pattern matches, never ```street_address```, because the typed parse ([serialization](serialization.md)) produced the object the program declared rather than the document it received. That is the whole of what the boundary buys, seen from the inside. A member the pattern does not name is ignored - a pattern is a subset test, as an interface check is, and for the same reason: this type system has width subtyping and no notion of an exact object type, so there is nothing for a pattern to say about the members it did not name and no syntax it must spell to stay silent about them. A member whose value doesn't matter is named against ```_```, which tests presence and reads nothing. Unless ```...let rest``` appears, which binds an object of the remaining named members at the type the position type gives them; the rest is a fresh ordinary object, built like an object spread.
 
 The typing rule is where a union subject earns its keep: an object pattern is matched against each member of a union position type, the members it cannot match are discarded, and the sub-patterns and bindings type against what remains. That is how the opening example's ```let body``` binds ```string``` - the ```status: 200``` field pattern eliminated the members without it - and it is the [dependent record types](dependentrecordtypes.md) narrowing arriving through a pattern instead of an ```if```: ```when { country: 'US', let postalCode }:``` types ```postalCode``` as ```USPostalCode``` because the discriminant chose the member. A pattern no union member can match is the impossible test again, a compile-time TypeError.
@@ -233,6 +259,21 @@ Reads are cached per match evaluation: the presence test and the read are one ca
 The guarantee covers a member named by a ```{ ... }``` TYPE as much as one named by an object pattern, because the two spellings are meant to be interchangeable and a reader cannot see which path a member takes. A structural object type is therefore matched member by member through the same cache rather than by a whole-value membership test, and the difference is not merely how often a getter runs: given a getter whose value changes, ```when { g: 2 }``` followed by ```when { g: 1 }``` reads twice and matches NEITHER, where a single read matches the second - two spellings of one test choosing different arms. Three kinds of object type keep the whole-value test because a member-by-member one cannot express them: an OPTIONAL member is satisfied by its absence where this requires presence, an INDEX SIGNATURE names no members to walk, and a NOMINAL type rejects a value that merely has the right members. An interface is structural and is not among them.
 
 ### Array patterns
+
+With a rest binding, first request just the prefix. Only a successful prefix consumes the suffix. Each binding gets a fresh array, including when the suffix is empty. A suffix uses the iterator's element type or the union of the remaining known position types. An annotation tests the collected value. The rest array never aliases the source's storage.
+
+<!-- run -->
+```js
+const values: any = [1, 2, 3];
+const tail = match (values) {
+  when [let head, ...const rest] if (head === 1): rest;
+  default: [];
+};
+tail[0] = 9;
+if (values[1] !== 2 || tail.join(',') !== '9,3') throw Error();
+```
+
+A subject without an iterator fails the pattern. An error obtaining or stepping the iterator propagates. An exact-length pattern needs one lookahead. Alternatives share the iterator and the values already obtained. Leaving `match`, `match all` or a standalone `is` closes any still-open iterators in reverse acquisition order, including on an abrupt exit. A successful rest collection requires a finite remainder.
 
 ```[p1, p2, ..., ...let rest]``` obtains an iterator from the subject and matches elements positionally. Iteration rather than an array test is what lets the form reach everything array-shaped in this proposal: a ```[N].<T>``` need not be an Array exotic object, a tuple [composite](composites.md) is iterable by kind rather than by prototype, and a typed view answers no array predicate at all. A pattern that meant `Array.isArray` would match the one shape that needed it least. Without a rest element the pattern requires the iterator to be exhausted at the pattern's length: ```[let a, let b]``` matches exactly two. With ```...let rest``` the remainder is collected into an array. Iteration results are memoized per match evaluation, so alternatives over array patterns of different lengths pull each element once.
 
@@ -277,6 +318,19 @@ A misspelled group name in that pattern is a compile-time TypeError, because the
 
 ### Extractor patterns
 
+A matcher can be reached through a namespace or a generic application. An ordinary argument list on a qualified or specialized head keeps its computed-type meaning, including `Reflect.typeOf(x)`. To select an extractor, use a pattern argument such as `let n`, a wildcard `_` or an explicit interpolation such as `Ns.Some(${5})`. Bare matcher names keep their extractor reading.
+
+<!-- run -->
+```js
+const Ns = { Some: { [Symbol.customMatcher](v) { return [v]; } } };
+const value: any = 'ready';
+const result = match (value) {
+  when Ns.Some((string or number) and let n): n;
+  default: null;
+};
+if (result !== 'ready') throw Error();
+```
+
 A known extractor hook must be callable, not merely present under `Symbol.customMatcher`. A type containing no callable or unknown alternative is an early type error; callable intersections and overloads use the ordinary call judgments. Checking never invokes a getter or matcher to discover its type.
 
 ```Expr(p1, p2, ...)``` evaluates ```Expr``` and matches through its ```[Symbol.customMatcher]```. The typed protocol is a method, usually static, from the subject to a tuple or ```null```:
@@ -316,6 +370,8 @@ match (shape) {
 ```and``` matches when both sides match, evaluated left to right, with the right side typed against the position as narrowed by the left - which is the rule that made ```uint8 and 5``` work above, and makes ```Payment and { let creditCard }``` destructure a validated value. ```or``` matches when either side does, tried in order; a binding that appears in one alternative must appear in all, and it binds at the union of its types across them, so ```{ ok: let v: uint8 } or { fallback: let v: float32 }``` binds ```v: uint8 | float32```. ```not``` binds tightest, then ```and```, then ```or```, and parentheses group. ```not``` matches when its operand does not, binds nothing - a binding inside a failed pattern has no value to carry - and narrows by subtraction where the operand's type has a subtractable representation: ```not null``` removes ```null``` from a union, ```not Circle``` removes a sealed member. Where it does not - ```not { let x }``` against an open object type - the test runs and the type is unchanged, because this proposal has no negation types to record "lacks ```x```" in; that too is a limitation stated below rather than a rule pretended.
 
 ### Guards
+
+In `when let s: string if (s !== ''):` the first colon introduces a type, and the second starts the arm. The guard sees `s` only after the type test succeeds. Parentheses can group any complete pattern, as in `(string or number) and let x`.
 
 ```when Pattern if (expr):``` runs the guard after the pattern matches, with the pattern's bindings in scope and the subject narrowed; a falsy guard fails the arm and matching continues. A guard is an ordinary expression - it may not ```await```, since a ```match``` evaluates synchronously - and its own narrowing tests compose: ```when { let user } if (user is Admin):``` types ```user``` as ```Admin``` in the body. A guarded arm proves nothing to exhaustiveness, since the checker does not evaluate guards.
 
