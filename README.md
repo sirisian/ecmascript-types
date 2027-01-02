@@ -3384,6 +3384,9 @@ for (const a: int32 of f()) {}
 
 A class can define synchronous iteration with `*operator...()`. An object literal uses the generator method `*[Symbol.iterator]()`.
 
+An array spread with a known element type can request a yield type. A synchronous `for...of` declaration can do the same with an explicit annotation or a fixed list of individually annotated names.
+
+<!-- run -->
 ```js
 class Grid {
   *operator...(): int32 {
@@ -3394,17 +3397,18 @@ class Grid {
   }
 }
 const g = new Grid();
+const values: [].<int32> = [...g];
+const pairs: [].<[int32, int32]> = [...g];
+let sum = 0;
+for (const [x: int32, y: int32] of g) {
+  sum += Number(x) + Number(y);
+}
+if (values.join() !== "1,2,3" || pairs.length !== 3 || sum !== 9) throw new Error();
 ```
 
-A typed iteration destination can request a particular yield type. Selection between different yield types is a design goal. The interpreter currently exposes the first declaration through the ordinary iterator protocol.
+The expected type filters the declared yields before any generator runs. An overloaded family with zero matches or multiple equally good matches throws `TypeError`. No element is sampled to choose a body. An untyped use such as `[...g]`, an `any` destination and a manual `g[Symbol.iterator]()` call all use the first declaration.
 
-```js
-const a: [].<int32> = [...g]; // [1, 2, 3]
-for (const [a: int32, b: int32] of g) {} // [[0, 1], [1, 2], [2, 3]] overload
-const b = [...g]; // Ordinary iteration uses the first declaration.
-```
-
-```[Symbol.iterator]``` remains the underlying protocol. ```*operator...()``` defines it, and untyped code iterating the object uses the first declared overload for compatibility. A class with a single ```*operator...()``` iterates everywhere without annotations.
+Iteration still reads `Symbol.iterator` once. Replacing that property with an ordinary method replaces the whole family. A single operator needs no selection. Each yielded value crosses its declared yield boundary, and each consumer still checks what it receives. A `ref` loop requires actual array or SoA storage.
 
 Value spreads in calls and array literals follow the selected iteration protocol. Their static element type comes from the iterator's declared yield contract, where that contract is known. A yield type does not promise a count. Exact argument positions and arity are available only when the protocol also guarantees an ordered sequence, as iteration of an immutable tuple `Composite` does.
 

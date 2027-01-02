@@ -249,11 +249,15 @@ value class Quaternion {
 
 ## Portable Widths
 
-```vector.<T, N>``` takes any lane count, which is the portable shape - a kernel is written once against a width - but the width that runs best differs by target: 128 bits on WebAssembly and baseline x86-64, 256 on AVX2, 512 on AVX-512, 128 on AArch64. ```T.preferredLanes``` is a compile-time constant giving the platform's natural lane count for element type ```T```, so a kernel can pick the width the machine wants without branching on it:
+```vector.<T, N>``` takes any lane count, which is the portable shape - a kernel is written once against a width - but the width that runs best differs by target: 128 bits on WebAssembly and baseline x86-64, 256 on AVX2, 512 on AVX-512, 128 on AArch64. ```T.preferredLanes``` is a compile-time constant giving the platform's natural lane count for element type ```T```, so a kernel can pick the width the machine wants without branching on it.
 
+The count is a fixed, non-enumerable property of the lane type. You can save it in a `const` binding and reuse it as a value argument. The binding still holds a number. A mutable binding or a `ref` binding cannot supply that constant.
+
+<!-- run -->
 ```js
-// A scalar interpreter can return 1. SIMD targets might return 4, 8, or 16.
-type FloatBatch = vector.<float32, float32.preferredLanes>;
+const lanes = float32.preferredLanes;
+type FloatBatch = vector.<float32, lanes>;
+if (FloatBatch !== type vector.<float32, float32.preferredLanes>) throw new Error();
 ```
 
 It is a value generic argument like any other constant, so a generic pass over a column reads it once and specializes. A vector wider than the hardware supports is not an error: an operation on it lowers to a sequence over the hardware width - two ```float32x4``` operations for a ```float32x8``` on a 128-bit target - so ```vector.<float32, 8>``` is always defined, just not always one instruction. Writing ```vector.<float32, float32.preferredLanes>``` is how a kernel stays both portable and optimal.

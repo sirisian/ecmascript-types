@@ -111,6 +111,23 @@ particles.push(spawned); // Appends to every column
 particles.length; // The element count, not a column length
 ```
 
+A direct field target such as `points[i].x` names the column at that row. Assignments, updates, and borrows follow the same path through computed keys, parentheses, and nested value fields. Extracting a row or a nested field by value gathers a detached copy.
+
+<!-- run -->
+```js
+value class Point { x: uint8; y: uint8; }
+const points = new SoA.<Point, 2>();
+points[0] = { x: 1, y: 2 };
+const copy = points[0];
+points[0].x += 3;
+let ref y = points[0].y;
+y = 5;
+copy.x = 9;
+if (points.fields.x[0] != 4 || points[0].y != 5 || copy.y != 2) throw new Error();
+```
+
+The target captures the row before evaluating the next key or the right-hand side. A write changes only the selected field. Other writes to the row survive. If a callback moves the columns or removes the row, the pending access throws `TypeError`, even if the callback fills the same index again. Replacing the row in place preserves its identity.
+
 A ```ref``` binding is a reference to the element, which for an ```SoA``` is a column set and an index. Field accesses through it compile to a load or store on one column:
 
 ```js
